@@ -1,5 +1,5 @@
 import { DEFAULT_PALETTE_ID } from "../beads/paletteRegistry";
-import type { ColorDetail, GeneratorSettings, MaxColors } from "../../types/settings";
+import type { ColorDetail, GeneratorSettings, ImageMode, MaxColors } from "../../types/settings";
 
 export const DEFAULT_GENERATOR_SETTINGS: GeneratorSettings = {
   width: 58,
@@ -23,12 +23,15 @@ export const DEFAULT_GENERATOR_SETTINGS: GeneratorSettings = {
   dithering: "none"
 };
 
-export function getMaxColorsForDetail(detail: ColorDetail): MaxColors {
+export function getMaxColorsForDetail(
+  detail: ColorDetail,
+  imageMode: ImageMode = "cartoon"
+): MaxColors {
   switch (detail) {
     case "simple":
       return 8;
     case "rich":
-      return 32;
+      return imageMode === "photo" ? 64 : 32;
     default:
       return 16;
   }

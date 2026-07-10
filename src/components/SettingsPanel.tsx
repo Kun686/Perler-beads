@@ -65,12 +65,16 @@ export function SettingsPanel({
   function updateImageMode(imageMode: ImageMode) {
     update({
       imageMode,
-      samplingMode: imageMode === "photo" ? "smooth" : "auto"
+      samplingMode: imageMode === "photo" ? "smooth" : "auto",
+      maxColors: getMaxColorsForDetail(settings.colorDetail, imageMode)
     });
   }
 
   function updateColorDetail(colorDetail: ColorDetail) {
-    update({ colorDetail, maxColors: getMaxColorsForDetail(colorDetail) });
+    update({
+      colorDetail,
+      maxColors: getMaxColorsForDetail(colorDetail, settings.imageMode)
+    });
   }
 
   function updateBackgroundMode(backgroundMode: BackgroundMode) {
@@ -189,7 +193,11 @@ export function SettingsPanel({
               onClick={() => updateColorDetail(detail.value)}
             >
               <strong>{detail.label}</strong>
-              <small>{detail.note}</small>
+              <small>
+                {detail.value === "rich" && settings.imageMode === "photo"
+                  ? "最多 64 色"
+                  : detail.note}
+              </small>
             </button>
           ))}
         </div>

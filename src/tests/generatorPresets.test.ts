@@ -15,6 +15,7 @@ describe("generator presets", () => {
     expect(getMaxColorsForDetail("simple")).toBe(8);
     expect(getMaxColorsForDetail("standard")).toBe(16);
     expect(getMaxColorsForDetail("rich")).toBe(32);
+    expect(getMaxColorsForDetail("rich", "photo")).toBe(64);
   });
 
   test("uses white beads instead of silently removing the background", () => {
