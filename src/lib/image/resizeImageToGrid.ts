@@ -1,13 +1,14 @@
 import { rgbToLab } from "../color/lab";
 import type { RgbColor } from "../../types/bead";
 import type { GridSample, RgbaSample } from "../../types/processing";
-import type { CropMode, SamplingMode } from "../../types/settings";
-import { markConnectedBackgroundEmpty, sampleCartoonCell } from "./cartoonSampling";
+import type { BackgroundMode, CropMode, SamplingMode } from "../../types/settings";
+import { applyConnectedBackgroundMode, sampleCartoonCell } from "./cartoonSampling";
 
 export type ResizeImageToGridOptions = {
   samplingMode?: SamplingMode;
   colorMergeThreshold?: number;
   removeBackground?: boolean;
+  backgroundMode?: BackgroundMode;
 };
 
 export function resizeImageToGrid(
@@ -62,7 +63,7 @@ export function resizeImageToSamples(
 
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
-  drawImageToContext(context, image, sampleWidth, sampleHeight, cropMode, backgroundColor);
+  drawImageToContext(context, image, sampleWidth, sampleHeight, cropMode, "#ffffff");
 
   const imageData = context.getImageData(0, 0, sampleWidth, sampleHeight);
   const detectedBackgroundColor = detectDominantEdgeBackground(imageData);
@@ -78,7 +79,10 @@ export function resizeImageToSamples(
     )
   );
 
-  return options.removeBackground ? markConnectedBackgroundEmpty(samples) : samples;
+  const backgroundMode = options.backgroundMode ??
+    (options.removeBackground ? "empty" : "white-beads");
+
+  return applyConnectedBackgroundMode(samples, backgroundMode, backgroundRgb);
 }
 
 function drawImageToContext(

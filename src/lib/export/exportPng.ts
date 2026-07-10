@@ -1,17 +1,12 @@
 import type { BeadPattern } from "../../types/pattern";
 import type { GeneratorSettings } from "../../types/settings";
 import { renderPatternToCanvas } from "./renderPatternCanvas";
+import { createPngRenderOptions } from "./patternRenderPresets";
 
 export function downloadPatternPng(pattern: BeadPattern, settings: GeneratorSettings): void {
   const canvas = document.createElement("canvas");
 
-  renderPatternToCanvas(canvas, pattern, {
-    cellSize: 14,
-    showGrid: settings.showGrid,
-    showColorCode: false,
-    showBoardLines: true,
-    showBoardLabels: false
-  });
+  renderPatternToCanvas(canvas, pattern, createPngRenderOptions(settings));
 
   canvas.toBlob((blob) => {
     if (!blob) {

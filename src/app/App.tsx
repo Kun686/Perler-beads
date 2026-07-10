@@ -97,7 +97,8 @@ export default function App() {
         const processingOptions = {
           samplingMode: settings.imageMode === "photo" ? ("smooth" as const) : ("auto" as const),
           colorMergeThreshold: settings.colorMergeThreshold,
-          removeBackground: settings.backgroundMode === "empty"
+          removeBackground: settings.backgroundMode === "empty",
+          backgroundMode: settings.backgroundMode
         };
         const nextPattern =
           settings.imageMode === "photo"

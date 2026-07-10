@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { markConnectedBackgroundEmpty, sampleCartoonCell } from "../lib/image/cartoonSampling";
+import {
+  applyConnectedBackgroundMode,
+  markConnectedBackgroundEmpty,
+  sampleCartoonCell
+} from "../lib/image/cartoonSampling";
 import type { RgbaSample } from "../types/processing";
 
 const defaults = {
@@ -94,5 +98,26 @@ describe("cartoon cell sampling", () => {
     expect(result[0][0].isEmpty).toBe(true);
     expect(result[3][3].isEmpty).toBe(false);
     expect(result[2][3].isEmpty).toBe(false);
+  });
+
+  test("recolors only edge-connected background and preserves enclosed white", () => {
+    const background = sampleCartoonCell(repeat({ r: 249, g: 248, b: 246 }, 100), defaults);
+    const outline = sampleCartoonCell(repeat({ r: 0, g: 0, b: 0 }, 100), defaults);
+    const samples = Array.from({ length: 7 }, () =>
+      Array.from({ length: 7 }, () => ({ ...background }))
+    );
+
+    for (let index = 2; index <= 4; index += 1) {
+      samples[2][index] = outline;
+      samples[4][index] = outline;
+      samples[index][2] = outline;
+      samples[index][4] = outline;
+    }
+
+    const result = applyConnectedBackgroundMode(samples, "color", { r: 38, g: 160, b: 120 });
+
+    expect(result[0][0].candidates[0].rgb).toEqual({ r: 38, g: 160, b: 120 });
+    expect(result[3][3].candidates[0].rgb).toEqual({ r: 255, g: 255, b: 255 });
+    expect(result[3][3].isEmpty).toBe(false);
   });
 });

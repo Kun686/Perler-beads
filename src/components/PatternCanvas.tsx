@@ -1,5 +1,6 @@
 import { useEffect, useRef, type PointerEvent } from "react";
 import { renderPatternToCanvas } from "../lib/export/renderPatternCanvas";
+import { createPreviewRenderOptions } from "../lib/export/patternRenderPresets";
 import type { BeadPattern } from "../types/pattern";
 import type { PatternTool } from "../types/tools";
 
@@ -41,13 +42,13 @@ export function PatternCanvas({
       return;
     }
 
-    renderPatternToCanvas(canvas, pattern, {
+    renderPatternToCanvas(canvas, pattern, createPreviewRenderOptions({
       cellSize,
-      showGrid: mode === "grid" && showGrid,
-      showColorCode: mode === "grid" && showColorCode,
-      showBoardLines: true,
+      mode,
+      showGrid,
+      showColorCode,
       visibleColorId
-    });
+    }));
   }, [cellSize, mode, pattern, showColorCode, showGrid, visibleColorId]);
 
   function runCellAction(event: PointerEvent<HTMLCanvasElement>, allowDrag: boolean) {

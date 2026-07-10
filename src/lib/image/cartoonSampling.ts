@@ -6,6 +6,7 @@ import type {
   GridSample,
   RgbaSample
 } from "../../types/processing";
+import type { BackgroundMode } from "../../types/settings";
 
 type ColorCluster = {
   red: number;
@@ -26,6 +27,10 @@ export function sampleCartoonCell(
   let outlineWeight = 0;
   let backgroundWeight = 0;
   const detectedBackgroundLab = rgbToLab(options.detectedBackgroundColor);
+  const normalizedBackgroundColor = normalizeDetectedBackground(
+    options.detectedBackgroundColor,
+    detectedBackgroundLab
+  );
 
   for (const sample of samples) {
     const alpha = (sample.a ?? 255) / 255;
@@ -76,7 +81,7 @@ export function sampleCartoonCell(
   }
 
   if (totalWeight <= 0) {
-    return backgroundSample(options.backgroundColor, options.removeBackground);
+    return backgroundSample(normalizedBackgroundColor, options.removeBackground);
   }
 
   const edgeCoverage = outlineWeight / totalWeight;
@@ -112,7 +117,7 @@ export function sampleCartoonCell(
 
   candidates.push({
     kind: "background",
-    rgb: options.backgroundColor,
+    rgb: normalizedBackgroundColor,
     coverage: backgroundCoverage,
     score: backgroundCoverage * (clusters.size === 0 && edgeCoverage < 0.1 ? 1 : 0.18),
     protected: backgroundCoverage >= 0.92
@@ -149,6 +154,40 @@ export function sampleCartoonCell(
 }
 
 export function markConnectedBackgroundEmpty(samples: GridSample[][]): GridSample[][] {
+  return applyConnectedBackgroundMode(samples, "empty", { r: 255, g: 255, b: 255 });
+}
+
+export function applyConnectedBackgroundMode(
+  samples: GridSample[][],
+  mode: BackgroundMode,
+  backgroundColor: RgbColor
+): GridSample[][] {
+  const connected = findConnectedBackgroundKeys(samples);
+
+  return samples.map((row, y) =>
+    row.map((sample, x) => {
+      const isConnected = connected.has(`${x},${y}`);
+
+      if (!isConnected) {
+        return { ...sample, isEmpty: false };
+      }
+
+      if (mode === "empty") {
+        return { ...sample, isEmpty: true };
+      }
+
+      return {
+        ...sample,
+        isEmpty: false,
+        candidates: sample.candidates.map((candidate) =>
+          candidate.kind === "background" ? { ...candidate, rgb: backgroundColor } : candidate
+        )
+      };
+    })
+  );
+}
+
+function findConnectedBackgroundKeys(samples: GridSample[][]): Set<string> {
   const height = samples.length;
   const width = samples[0]?.length ?? 0;
   const connected = new Set<string>();
@@ -186,12 +225,7 @@ export function markConnectedBackgroundEmpty(samples: GridSample[][]): GridSampl
     );
   }
 
-  return samples.map((row, y) =>
-    row.map((sample, x) => ({
-      ...sample,
-      isEmpty: connected.has(`${x},${y}`)
-    }))
-  );
+  return connected;
 }
 
 function backgroundSample(backgroundColor: RgbColor, isEmpty: boolean): GridSample {
@@ -218,6 +252,12 @@ function isBackgroundCandidate(sample: GridSample): boolean {
 
 function isDetectedBackground(lab: LabColor, detectedBackgroundLab: LabColor): boolean {
   return deltaE76(lab, detectedBackgroundLab) <= 4.5;
+}
+
+function normalizeDetectedBackground(rgb: RgbColor, lab: LabColor): RgbColor {
+  return lab.l >= 92 && Math.hypot(lab.a, lab.b) <= 10
+    ? { r: 255, g: 255, b: 255 }
+    : rgb;
 }
 
 function isOutline(lab: LabColor, chroma: number): boolean {
