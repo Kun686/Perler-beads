@@ -28,6 +28,38 @@ const yellow: BeadColor = {
   rgb: { r: 255, g: 213, b: 42 }
 };
 
+const black: BeadColor = {
+  id: "black",
+  code: "K",
+  name: "Black",
+  hex: "#000000",
+  rgb: { r: 0, g: 0, b: 0 }
+};
+
+const red: BeadColor = {
+  id: "red",
+  code: "R",
+  name: "Red",
+  hex: "#E7002F",
+  rgb: { r: 231, g: 0, b: 47 }
+};
+
+const darkRed: BeadColor = {
+  id: "dark-red",
+  code: "DR",
+  name: "Dark red",
+  hex: "#943630",
+  rgb: { r: 148, g: 54, b: 48 }
+};
+
+const blue: BeadColor = {
+  id: "blue",
+  code: "B",
+  name: "Blue",
+  hex: "#176DAF",
+  rgb: { r: 23, g: 109, b: 175 }
+};
+
 function cell(x: number, y: number, color: BeadColor): PatternCell {
   return { x, y, colorId: color.id, code: color.code, hex: color.hex };
 }
@@ -100,6 +132,87 @@ describe("cleanupCartoonPattern", () => {
     expect(cleaned[1][1].colorId).toBe("white");
   });
 
+  test("merges a protected rare transition shade into a nearby established color", () => {
+    const cells = Array.from({ length: 3 }, (_, y) =>
+      Array.from({ length: 3 }, (_, x) => cell(x, y, x === 1 && y === 1 ? darkRed : red))
+    );
+    const samples = Array.from({ length: 3 }, (_, y) =>
+      Array.from({ length: 3 }, (_, x) =>
+        sample(x === 1 && y === 1 ? darkRed : red, true, 0.9)
+      )
+    );
+
+    const cleaned = cleanupCartoonPattern(cells, samples, [red, darkRed], {
+      smallColorMergeCount: 0,
+      isolatedCleanupCount: 0
+    });
+
+    expect(cleaned[1][1].colorId).toBe("red");
+  });
+
+  test("prunes a low-coverage leaf from a compact outline component", () => {
+    const cells = Array.from({ length: 5 }, (_, y) =>
+      Array.from({ length: 5 }, (_, x) => cell(x, y, white))
+    );
+    const samples = Array.from({ length: 5 }, () =>
+      Array.from({ length: 5 }, () => sample(white, true, 1))
+    );
+
+    for (const [x, y] of [[2, 1], [2, 2], [2, 3]] as const) {
+      cells[y][x] = cell(x, y, black);
+      samples[y][x] = outlineSample(0.9);
+    }
+    cells[2][3] = cell(3, 2, black);
+    samples[2][3] = outlineSample(0.44);
+
+    const cleaned = cleanupCartoonPattern(cells, samples, [white, black], {
+      smallColorMergeCount: 0,
+      isolatedCleanupCount: 0
+    });
+
+    expect(cleaned[2][3].colorId).toBe("white");
+    expect(cleaned[1][2].colorId).toBe("black");
+    expect(cleaned[2][2].colorId).toBe("black");
+    expect(cleaned[3][2].colorId).toBe("black");
+  });
+
+  test("merges a protected rare color when it only appears as scattered single-cell islands", () => {
+    const cyan: BeadColor = {
+      id: "cyan",
+      code: "C",
+      name: "Cyan",
+      hex: "#1887A2",
+      rgb: { r: 24, g: 135, b: 162 }
+    };
+    const cells = Array.from({ length: 60 }, (_, y) =>
+      Array.from({ length: 60 }, (_, x) => cell(x, y, white))
+    );
+    const samples = Array.from({ length: 60 }, () =>
+      Array.from({ length: 60 }, () => sample(white, true, 1))
+    );
+
+    for (let x = 1; x <= 6; x += 1) {
+      cells[1][x] = cell(x, 1, blue);
+      samples[1][x] = sample(blue, true, 1);
+    }
+
+    for (const [x, y] of [[8, 8], [20, 20], [31, 31], [45, 45], [52, 12]] as const) {
+      cells[y][x] = cell(x, y, cyan);
+      samples[y][x] = sample(cyan, true, 0.9);
+    }
+
+    const cleaned = cleanupCartoonPattern(cells, samples, [white, blue, cyan], {
+      smallColorMergeCount: 0,
+      isolatedCleanupCount: 0
+    });
+
+    expect(cleaned[8][8].colorId).toBe("white");
+    expect(cleaned[20][20].colorId).toBe("white");
+    expect(cleaned[31][31].colorId).toBe("white");
+    expect(cleaned[45][45].colorId).toBe("white");
+    expect(cleaned[12][52].colorId).toBe("white");
+  });
+
   test("does not mutate the input cells", () => {
     const cells = gridWithCenter(gray);
     const original = structuredClone(cells);
@@ -114,3 +227,28 @@ describe("cleanupCartoonPattern", () => {
     expect(cells).toEqual(original);
   });
 });
+
+function outlineSample(edgeCoverage: number): GridSample {
+  return {
+    candidates: [
+      {
+        kind: "outline",
+        rgb: black.rgb,
+        coverage: edgeCoverage,
+        score: edgeCoverage,
+        protected: edgeCoverage >= 0.4
+      },
+      {
+        kind: "background",
+        rgb: white.rgb,
+        coverage: 1 - edgeCoverage,
+        score: 1 - edgeCoverage,
+        protected: false
+      }
+    ],
+    confidence: 0.4,
+    edgeCoverage,
+    backgroundCoverage: 1 - edgeCoverage,
+    isEmpty: false
+  };
+}

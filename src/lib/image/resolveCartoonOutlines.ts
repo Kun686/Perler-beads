@@ -1,8 +1,7 @@
 import type { GridColorCandidate, GridSample } from "../../types/processing";
 
-const STRONG_OUTLINE_COVERAGE = 0.34;
+const STRONG_OUTLINE_COVERAGE = 0.4;
 const WEAK_OUTLINE_COVERAGE = 0.12;
-const CONNECTED_OUTLINE_COVERAGE = 0.26;
 
 export function resolveCartoonOutlineCandidates(samples: GridSample[][]): GridSample[][] {
   return samples.map((row, y) =>
@@ -30,12 +29,9 @@ function resolveSample(
     return promoteOutline(sample, outline, true);
   }
 
-  const strongNeighbors = countStrongNeighbors(samples, x, y);
   const isConnected =
     sample.edgeCoverage >= WEAK_OUTLINE_COVERAGE &&
-    (bridgesStrongOutline(samples, x, y) ||
-      strongNeighbors >= 2 ||
-      (sample.edgeCoverage >= CONNECTED_OUTLINE_COVERAGE && strongNeighbors >= 1));
+    bridgesStrongOutline(samples, x, y);
 
   return isConnected
     ? promoteOutline(sample, outline, true)
@@ -67,24 +63,6 @@ function demoteOutline(sample: GridSample, outline: GridColorCandidate): GridSam
     ...sample,
     candidates: [...nonOutline, { ...outline, protected: false }]
   };
-}
-
-function countStrongNeighbors(samples: GridSample[][], x: number, y: number): number {
-  let count = 0;
-
-  for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
-    for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-      if (offsetX === 0 && offsetY === 0) {
-        continue;
-      }
-
-      if ((samples[y + offsetY]?.[x + offsetX]?.edgeCoverage ?? 0) >= STRONG_OUTLINE_COVERAGE) {
-        count += 1;
-      }
-    }
-  }
-
-  return count;
 }
 
 function bridgesStrongOutline(samples: GridSample[][], x: number, y: number): boolean {

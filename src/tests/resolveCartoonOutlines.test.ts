@@ -55,6 +55,15 @@ describe("resolveCartoonOutlineCandidates", () => {
     expect(resolved[0][1].candidates[0].kind).toBe("outline");
   });
 
+  test("does not grow a weak outline from ordinary adjacent support", () => {
+    const resolved = resolveCartoonOutlineCandidates([
+      [sample(0.42), sample(0.42)],
+      [sample(0.2), sample(0)]
+    ]);
+
+    expect(resolved[1][0].candidates[0].kind).toBe("background");
+  });
+
   test("does not change empty background samples", () => {
     const empty = { ...sample(0), isEmpty: true };
     const resolved = resolveCartoonOutlineCandidates([[empty]]);

@@ -267,7 +267,7 @@ export function SettingsPanel({
               />
               <output>{settings.smallColorMergeCount}</output>
             </label>
-            <p className="control-help">0 为关闭；仅合并数量很少且视觉接近的色号。</p>
+            <p className="control-help">0 为自动；仅合并数量很少、视觉接近或分散成孤点的色号。</p>
 
             <label className="range-field">
               <span>清理包围杂点</span>
@@ -281,7 +281,7 @@ export function SettingsPanel({
               />
               <output>{settings.isolatedCleanupCount}</output>
             </label>
-            <p className="control-help">0 为关闭；只处理被同一邻色明显包围的小区域。</p>
+            <p className="control-help">0 为自动；只处理被同一邻色明显包围的小区域。</p>
           </section>
 
           <section className="control-group" aria-labelledby="display-title">
