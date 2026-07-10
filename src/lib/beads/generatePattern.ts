@@ -3,6 +3,8 @@ import type { BeadColor, RgbColor } from "../../types/bead";
 import type { BeadPattern, PatternCell } from "../../types/pattern";
 import type { GridSample } from "../../types/processing";
 import type { GeneratorSettings } from "../../types/settings";
+import { resolveCartoonOutlineCandidates } from "../image/resolveCartoonOutlines";
+import { cleanupCartoonPattern } from "./adaptiveCartoonCleanup";
 import { countColors } from "./countColors";
 import { refinePatternTopology } from "./refinePatternTopology";
 import { selectPatternPalette } from "./selectPatternPalette";
@@ -19,15 +21,22 @@ export function generatePatternFromSamples(
 ): BeadPattern {
   validateSampleDimensions(samples, settings.width, settings.height);
 
+  const preparedSamples =
+    settings.imageMode === "cartoon"
+      ? resolveCartoonOutlineCandidates(samples)
+      : samples;
   const selectedPalette = selectPatternPalette(
-    samples,
+    preparedSamples,
     settings.maxColors,
     basePalette,
     settings.imageMode
   );
-  const initialCells = labelSamples(samples, selectedPalette);
-  const refinedCells = refinePatternTopology(initialCells, samples, selectedPalette);
-  const cleanedCells = applyExplicitCleanup(refinedCells, settings, selectedPalette);
+  const initialCells = labelSamples(preparedSamples, selectedPalette);
+  const refinedCells = refinePatternTopology(initialCells, preparedSamples, selectedPalette);
+  const cleanedCells =
+    settings.imageMode === "cartoon"
+      ? cleanupCartoonPattern(refinedCells, preparedSamples, selectedPalette, settings)
+      : applyExplicitCleanup(refinedCells, settings, selectedPalette);
   const colorCounts = countColors(cleanedCells);
   const usedColorIds = new Set(Object.keys(colorCounts));
   const canvasCells = settings.width * settings.height;

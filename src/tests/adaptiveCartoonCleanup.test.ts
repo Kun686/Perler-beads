@@ -89,6 +89,17 @@ describe("cleanupCartoonPattern", () => {
     expect(cleaned[1][1].colorId).toBe("yellow");
   });
 
+  test("honors an explicit rare-color threshold over automatic protection", () => {
+    const cleaned = cleanupCartoonPattern(
+      gridWithCenter(yellow),
+      samplesWithCenter(yellow, true),
+      [white, yellow],
+      { smallColorMergeCount: 2, isolatedCleanupCount: 0 }
+    );
+
+    expect(cleaned[1][1].colorId).toBe("white");
+  });
+
   test("does not mutate the input cells", () => {
     const cells = gridWithCenter(gray);
     const original = structuredClone(cells);

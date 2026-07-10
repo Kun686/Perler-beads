@@ -26,16 +26,29 @@ export function cleanupCartoonPattern(
     options.isolatedCleanupCount > 0
       ? options.isolatedCleanupCount
       : adaptiveIslandLimit(area);
-  const rareMerged = mergeUnprotectedRareColors(cells, samples, palette, rareLimit);
+  const rareMerged = mergeUnprotectedRareColors(
+    cells,
+    samples,
+    palette,
+    rareLimit,
+    options.smallColorMergeCount <= 0
+  );
 
-  return mergeUnprotectedIslands(rareMerged, samples, palette, islandLimit);
+  return mergeUnprotectedIslands(
+    rareMerged,
+    samples,
+    palette,
+    islandLimit,
+    options.isolatedCleanupCount <= 0
+  );
 }
 
 function mergeUnprotectedRareColors(
   cells: PatternCell[][],
   samples: GridSample[][],
   palette: BeadColor[],
-  threshold: number
+  threshold: number,
+  preserveProtected: boolean
 ): PatternCell[][] {
   const counts = countColors(cells);
   const commonColors = palette.filter((color) => (counts[color.id] ?? 0) >= threshold);
@@ -54,7 +67,8 @@ function mergeUnprotectedRareColors(
     if (
       count <= 0 ||
       count >= threshold ||
-      points.some((point) => isProtectedEvidence(samples[point.y]?.[point.x]))
+      (preserveProtected &&
+        points.some((point) => isProtectedEvidence(samples[point.y]?.[point.x])))
     ) {
       continue;
     }
@@ -74,7 +88,8 @@ function mergeUnprotectedIslands(
   cells: PatternCell[][],
   samples: GridSample[][],
   palette: BeadColor[],
-  threshold: number
+  threshold: number,
+  preserveProtected: boolean
 ): PatternCell[][] {
   const paletteById = new Map(palette.map((color) => [color.id, color]));
   const visited = new Set<string>();
@@ -92,7 +107,8 @@ function mergeUnprotectedIslands(
 
       if (
         component.length > threshold ||
-        component.some((point) => isProtectedEvidence(samples[point.y]?.[point.x]))
+        (preserveProtected &&
+          component.some((point) => isProtectedEvidence(samples[point.y]?.[point.x])))
       ) {
         continue;
       }

@@ -41,6 +41,28 @@ const settings: GeneratorSettings = {
 };
 
 describe("cartoon pattern pipeline", () => {
+  test("trims an unsupported weak outline before palette mapping", () => {
+    const samples = grid(3, 1, () => sample("background", { r: 255, g: 255, b: 255 }));
+    samples[0][1] = {
+      candidates: [
+        candidate("outline", { r: 0, g: 0, b: 0 }, 0.2, false),
+        candidate("background", { r: 255, g: 255, b: 255 }, 0.8, false)
+      ],
+      confidence: 0.2,
+      edgeCoverage: 0.2,
+      backgroundCoverage: 0.8,
+      isEmpty: false
+    };
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 3, height: 1 },
+      palette
+    );
+
+    expect(result.cells[0][1].colorId).toBe("white");
+  });
+
   test("preserves symmetric dark eye components", () => {
     const samples = grid(5, 3, () => sample("background", { r: 255, g: 255, b: 255 }));
     samples[1][1] = sample("outline", { r: 0, g: 0, b: 0 }, true);
