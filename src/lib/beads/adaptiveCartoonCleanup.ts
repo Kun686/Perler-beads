@@ -66,6 +66,9 @@ function pruneWeakOutlineLeaves(
 
       const component = collectComponent(cells, cell.x, cell.y, cell.colorId, visited);
       const bounds = componentBounds(component);
+      const hasBranchPoint = component.some(
+        (point) => countSameColorNeighbors(cells, point.x, point.y, cell.colorId) >= 3
+      );
       const isCompactOutline =
         component.length >= 4 &&
         component.length <= maxComponentSize &&
@@ -77,7 +80,7 @@ function pruneWeakOutlineLeaves(
           samples[point.y]?.[point.x]?.candidates.some((candidate) => candidate.kind === "outline")
         );
 
-      if (!isCompactOutline) {
+      if (!isCompactOutline || !hasBranchPoint) {
         continue;
       }
 
@@ -146,9 +149,12 @@ function mergeUnprotectedRareColors(
     const hasProtectedEvidence = points.some((point) =>
       isProtectedEvidence(samples[point.y]?.[point.x])
     );
+    const hasProtectedColorEvidence = points.some((point) =>
+      hasProtectedColorCandidate(samples[point.y]?.[point.x])
+    );
     const isFragmentedNoise = isFragmentedRareColor(cells, color.id, points);
 
-    if (isFragmentedNoise) {
+    if (isFragmentedNoise && !hasProtectedColorEvidence) {
       for (const point of points) {
         const boundaryColorId = dominantBoundaryColorAt(cells, point.x, point.y, color.id);
         const localReplacement = boundaryColorId
@@ -243,6 +249,14 @@ function isProtectedEvidence(sample: GridSample | undefined): boolean {
   return Boolean(
     sample &&
       (sample.confidence >= 0.72 || sample.candidates.some((candidate) => candidate.protected))
+  );
+}
+
+function hasProtectedColorCandidate(sample: GridSample | undefined): boolean {
+  return Boolean(
+    sample?.candidates.some(
+      (candidate) => candidate.kind === "color" && candidate.protected
+    )
   );
 }
 

@@ -64,6 +64,16 @@ describe("resolveCartoonOutlineCandidates", () => {
     expect(resolved[1][0].candidates[0].kind).toBe("background");
   });
 
+  test("reduces the score of a demoted outline below the preferred fill", () => {
+    const resolved = resolveCartoonOutlineCandidates([[sample(0.2)]]);
+    const background = resolved[0][0].candidates.find((candidate) => candidate.kind === "background");
+    const outline = resolved[0][0].candidates.find((candidate) => candidate.kind === "outline");
+
+    expect(background).toBeDefined();
+    expect(outline).toBeDefined();
+    expect(outline!.score).toBeLessThan(background!.score);
+  });
+
   test("does not change empty background samples", () => {
     const empty = { ...sample(0), isEmpty: true };
     const resolved = resolveCartoonOutlineCandidates([[empty]]);

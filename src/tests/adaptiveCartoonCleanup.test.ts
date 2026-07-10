@@ -176,7 +176,29 @@ describe("cleanupCartoonPattern", () => {
     expect(cleaned[3][2].colorId).toBe("black");
   });
 
-  test("merges a protected rare color when it only appears as scattered single-cell islands", () => {
+  test("preserves both endpoints of a compact two-ended outline", () => {
+    const cells = Array.from({ length: 5 }, (_, y) =>
+      Array.from({ length: 5 }, (_, x) => cell(x, y, white))
+    );
+    const samples = Array.from({ length: 5 }, () =>
+      Array.from({ length: 5 }, () => sample(white, true, 1))
+    );
+
+    for (const [x, y] of [[1, 1], [1, 2], [1, 3], [2, 3]] as const) {
+      cells[y][x] = cell(x, y, black);
+      samples[y][x] = outlineSample(0.44);
+    }
+
+    const cleaned = cleanupCartoonPattern(cells, samples, [white, black], {
+      smallColorMergeCount: 0,
+      isolatedCleanupCount: 0
+    });
+
+    expect(cleaned[1][1].colorId).toBe("black");
+    expect(cleaned[3][2].colorId).toBe("black");
+  });
+
+  test("merges a high-confidence rare color when it only appears as scattered islands", () => {
     const cyan: BeadColor = {
       id: "cyan",
       code: "C",
@@ -198,7 +220,7 @@ describe("cleanupCartoonPattern", () => {
 
     for (const [x, y] of [[8, 8], [20, 20], [31, 31], [45, 45], [52, 12]] as const) {
       cells[y][x] = cell(x, y, cyan);
-      samples[y][x] = sample(cyan, true, 0.9);
+      samples[y][x] = sample(cyan, false, 0.9);
     }
 
     const cleaned = cleanupCartoonPattern(cells, samples, [white, blue, cyan], {
@@ -211,6 +233,29 @@ describe("cleanupCartoonPattern", () => {
     expect(cleaned[31][31].colorId).toBe("white");
     expect(cleaned[45][45].colorId).toBe("white");
     expect(cleaned[12][52].colorId).toBe("white");
+  });
+
+  test("preserves repeated protected high-chroma accent cells", () => {
+    const cells = Array.from({ length: 60 }, (_, y) =>
+      Array.from({ length: 60 }, (_, x) => cell(x, y, white))
+    );
+    const samples = Array.from({ length: 60 }, () =>
+      Array.from({ length: 60 }, () => sample(white, true, 1))
+    );
+
+    for (const [x, y] of [[8, 8], [20, 20], [31, 31]] as const) {
+      cells[y][x] = cell(x, y, yellow);
+      samples[y][x] = sample(yellow, true, 0.9);
+    }
+
+    const cleaned = cleanupCartoonPattern(cells, samples, [white, yellow], {
+      smallColorMergeCount: 0,
+      isolatedCleanupCount: 0
+    });
+
+    expect(cleaned[8][8].colorId).toBe("yellow");
+    expect(cleaned[20][20].colorId).toBe("yellow");
+    expect(cleaned[31][31].colorId).toBe("yellow");
   });
 
   test("does not mutate the input cells", () => {

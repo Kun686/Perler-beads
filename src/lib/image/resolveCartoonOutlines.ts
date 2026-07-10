@@ -61,7 +61,14 @@ function demoteOutline(sample: GridSample, outline: GridColorCandidate): GridSam
 
   return {
     ...sample,
-    candidates: [...nonOutline, { ...outline, protected: false }]
+    candidates: [
+      ...nonOutline,
+      {
+        ...outline,
+        score: Math.min(outline.score, (nonOutline[0]?.score ?? 0) * 0.25),
+        protected: false
+      }
+    ]
   };
 }
 
