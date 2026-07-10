@@ -14,7 +14,7 @@ export function createPreviewRenderOptions(input: PreviewRenderInput): RenderPat
     cellSize: input.cellSize,
     showGrid: input.mode === "grid" && input.showGrid,
     showColorCode: input.mode === "grid" && input.showColorCode,
-    showBoardLines: true,
+    showBoardLines: input.mode === "grid",
     showBoardLabels: false,
     visibleColorId: input.visibleColorId
   };

@@ -16,13 +16,28 @@ describe("pattern render presets", () => {
     });
   });
 
-  test("never shows B1/B2 labels in the interactive preview", () => {
+  test("keeps the effect preview free of board guides and labels", () => {
     expect(
       createPreviewRenderOptions({
         cellSize: 10,
         mode: "overview",
         showGrid: true,
         showColorCode: false,
+        visibleColorId: null
+      })
+    ).toMatchObject({
+      showBoardLines: false,
+      showBoardLabels: false
+    });
+  });
+
+  test("shows board guides without B1/B2 labels in the production grid preview", () => {
+    expect(
+      createPreviewRenderOptions({
+        cellSize: 14,
+        mode: "grid",
+        showGrid: true,
+        showColorCode: true,
         visibleColorId: null
       })
     ).toMatchObject({
