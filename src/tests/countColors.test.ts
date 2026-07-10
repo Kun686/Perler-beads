@@ -27,4 +27,13 @@ describe("countColors", () => {
       A02: 1
     });
   });
+
+  test("skips erased cells", () => {
+    expect(
+      countColors([[cell("A01"), { ...cell("__empty__"), isEmpty: true }], [cell("A02")]])
+    ).toEqual({
+      A01: 1,
+      A02: 1
+    });
+  });
 });

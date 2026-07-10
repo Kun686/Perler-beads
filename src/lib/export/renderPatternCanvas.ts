@@ -1,10 +1,13 @@
 import type { BeadPattern } from "../../types/pattern";
+import { isCellEmpty } from "../beads/editPattern";
 
 export type RenderPatternOptions = {
   cellSize: number;
   showGrid: boolean;
   showColorCode: boolean;
   showBoardLines: boolean;
+  showBoardLabels?: boolean;
+  visibleColorId?: string | null;
 };
 
 export function renderPatternToCanvas(
@@ -12,7 +15,14 @@ export function renderPatternToCanvas(
   pattern: BeadPattern,
   options: RenderPatternOptions
 ): void {
-  const { cellSize, showGrid, showColorCode, showBoardLines } = options;
+  const {
+    cellSize,
+    showGrid,
+    showColorCode,
+    showBoardLines,
+    showBoardLabels = true,
+    visibleColorId = null
+  } = options;
   const width = pattern.width * cellSize;
   const height = pattern.height * cellSize;
   const context = canvas.getContext("2d");
@@ -29,13 +39,19 @@ export function renderPatternToCanvas(
 
   for (const row of pattern.cells) {
     for (const cell of row) {
-      context.fillStyle = cell.hex;
-      context.fillRect(cell.x * cellSize, cell.y * cellSize, cellSize, cellSize);
+      const shouldShowCell = !visibleColorId || cell.colorId === visibleColorId;
+
+      if (isCellEmpty(cell)) {
+        drawEmptyCell(context, cell.x, cell.y, cellSize);
+      } else {
+        context.fillStyle = shouldShowCell ? cell.hex : visibleColorId ? "#e3e8eb" : "#ffffff";
+        context.fillRect(cell.x * cellSize, cell.y * cellSize, cellSize, cellSize);
+      }
     }
   }
 
   if (showColorCode && cellSize >= 14) {
-    drawColorCodes(context, pattern, cellSize);
+    drawColorCodes(context, pattern, cellSize, visibleColorId);
   }
 
   if (showGrid) {
@@ -43,8 +59,28 @@ export function renderPatternToCanvas(
   }
 
   if (showBoardLines) {
-    drawBoardLines(context, pattern, cellSize);
+    drawBoardLines(context, pattern, cellSize, showBoardLabels);
   }
+}
+
+function drawEmptyCell(
+  context: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  cellSize: number
+): void {
+  const left = x * cellSize;
+  const top = y * cellSize;
+  context.fillStyle = "#ffffff";
+  context.fillRect(left, top, cellSize, cellSize);
+
+  if (cellSize < 6) {
+    return;
+  }
+
+  context.fillStyle = "#edf2f4";
+  context.fillRect(left, top, cellSize / 2, cellSize / 2);
+  context.fillRect(left + cellSize / 2, top + cellSize / 2, cellSize / 2, cellSize / 2);
 }
 
 function drawGrid(
@@ -77,7 +113,8 @@ function drawGrid(
 function drawBoardLines(
   context: CanvasRenderingContext2D,
   pattern: BeadPattern,
-  cellSize: number
+  cellSize: number,
+  showBoardLabels: boolean
 ): void {
   context.save();
   context.strokeStyle = "#111827";
@@ -99,7 +136,7 @@ function drawBoardLines(
     context.stroke();
   }
 
-  if (cellSize >= 8) {
+  if (showBoardLabels && cellSize >= 8) {
     drawBoardLabels(context, pattern, cellSize);
   }
 
@@ -134,7 +171,8 @@ function drawBoardLabels(
 function drawColorCodes(
   context: CanvasRenderingContext2D,
   pattern: BeadPattern,
-  cellSize: number
+  cellSize: number,
+  visibleColorId: string | null
 ): void {
   context.save();
   context.font = `${Math.min(10, Math.max(7, cellSize * 0.42))}px sans-serif`;
@@ -143,6 +181,10 @@ function drawColorCodes(
 
   for (const row of pattern.cells) {
     for (const cell of row) {
+      if (isCellEmpty(cell) || (visibleColorId && cell.colorId !== visibleColorId)) {
+        continue;
+      }
+
       context.fillStyle = readableTextColor(cell.hex);
       context.fillText(
         cell.code,

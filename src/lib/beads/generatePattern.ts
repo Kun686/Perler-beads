@@ -1,61 +1,61 @@
+import { findNearestPerceptualColor } from "../color/lab";
 import type { BeadColor, RgbColor } from "../../types/bead";
 import type { BeadPattern, PatternCell } from "../../types/pattern";
+import type { GridSample } from "../../types/processing";
 import type { GeneratorSettings } from "../../types/settings";
-import { findNearestColor } from "./colorDistance";
 import { countColors } from "./countColors";
-import { BASE_BEAD_PALETTE } from "./palette";
+import { refinePatternTopology } from "./refinePatternTopology";
+import { selectPatternPalette } from "./selectPatternPalette";
 import { splitBoards } from "./splitBoards";
-
-type PaletteHit = {
-  color: BeadColor;
-  count: number;
-  order: number;
-};
 
 type PatternGenerationSettings = Omit<GeneratorSettings, "maxColors"> & {
   maxColors: number;
 };
 
+export function generatePatternFromSamples(
+  samples: GridSample[][],
+  settings: PatternGenerationSettings,
+  basePalette: BeadColor[]
+): BeadPattern {
+  validateSampleDimensions(samples, settings.width, settings.height);
+
+  const selectedPalette = selectPatternPalette(
+    samples,
+    settings.maxColors,
+    basePalette,
+    settings.imageMode
+  );
+  const initialCells = labelSamples(samples, selectedPalette);
+  const refinedCells = refinePatternTopology(initialCells, samples, selectedPalette);
+  const cleanedCells = applyExplicitCleanup(refinedCells, settings, selectedPalette);
+  const colorCounts = countColors(cleanedCells);
+  const usedColorIds = new Set(Object.keys(colorCounts));
+  const canvasCells = settings.width * settings.height;
+  const totalBeads = Object.values(colorCounts).reduce((sum, count) => sum + count, 0);
+
+  return {
+    width: settings.width,
+    height: settings.height,
+    cells: cleanedCells,
+    palette: selectedPalette.filter((color) => usedColorIds.has(color.id)),
+    colorCounts,
+    canvasCells,
+    emptyCells: canvasCells - totalBeads,
+    totalBeads,
+    board: splitBoards(settings.width, settings.height, settings.boardWidth, settings.boardHeight)
+  };
+}
+
 export function generatePattern(
   imageData: ImageData,
   settings: PatternGenerationSettings,
-  basePalette: BeadColor[] = BASE_BEAD_PALETTE
+  basePalette: BeadColor[]
 ): BeadPattern {
   if (imageData.width !== settings.width || imageData.height !== settings.height) {
     throw new Error("ImageData dimensions must match generator settings.");
   }
 
-  const selectedPalette = selectPaletteFromImageData(imageData, settings.maxColors, basePalette);
-  const nearestCache = new Map<string, BeadColor>();
-  const cells: PatternCell[][] = [];
-
-  for (let y = 0; y < settings.height; y += 1) {
-    const row: PatternCell[] = [];
-
-    for (let x = 0; x < settings.width; x += 1) {
-      const color = findNearestColor(readPixel(imageData, x, y), selectedPalette, nearestCache);
-
-      row.push({
-        x,
-        y,
-        colorId: color.id,
-        hex: color.hex,
-        code: color.code
-      });
-    }
-
-    cells.push(row);
-  }
-
-  return {
-    width: settings.width,
-    height: settings.height,
-    cells,
-    palette: selectedPalette,
-    colorCounts: countColors(cells),
-    totalBeads: settings.width * settings.height,
-    board: splitBoards(settings.width, settings.height, settings.boardWidth, settings.boardHeight)
-  };
+  return generatePatternFromSamples(imageDataToSamples(imageData), settings, basePalette);
 }
 
 export function selectPaletteFromImageData(
@@ -63,41 +63,244 @@ export function selectPaletteFromImageData(
   maxColors: number,
   basePalette: BeadColor[]
 ): BeadColor[] {
+  return selectPatternPalette(imageDataToSamples(imageData), maxColors, basePalette, "photo");
+}
+
+function imageDataToSamples(imageData: ImageData): GridSample[][] {
+  return Array.from({ length: imageData.height }, (_, y) =>
+    Array.from({ length: imageData.width }, (_, x) => {
+      const rgb = readPixel(imageData, x, y);
+
+      return {
+        candidates: [
+          {
+            kind: "color" as const,
+            rgb,
+            coverage: 1,
+            score: 1,
+            protected: true
+          }
+        ],
+        confidence: 1,
+        edgeCoverage: 0,
+        backgroundCoverage: 0,
+        isEmpty: false
+      };
+    })
+  );
+}
+
+function labelSamples(samples: GridSample[][], palette: BeadColor[]): PatternCell[][] {
   const nearestCache = new Map<string, BeadColor>();
-  const hits = new Map<string, PaletteHit>();
-  const orderLookup = new Map(basePalette.map((color, index) => [color.id, index]));
 
-  for (let y = 0; y < imageData.height; y += 1) {
-    for (let x = 0; x < imageData.width; x += 1) {
-      const color = findNearestColor(readPixel(imageData, x, y), basePalette, nearestCache);
-      const existing = hits.get(color.id);
+  return samples.map((row, y) =>
+    row.map((sample, x) => {
+      if (sample.isEmpty) {
+        return {
+          x,
+          y,
+          colorId: "__empty__",
+          code: "",
+          hex: "#FFFFFF",
+          isEmpty: true
+        };
+      }
 
-      if (existing) {
-        existing.count += 1;
-      } else {
-        hits.set(color.id, {
-          color,
-          count: 1,
-          order: orderLookup.get(color.id) ?? Number.MAX_SAFE_INTEGER
-        });
+      const candidate = sample.candidates[0];
+      const color = findNearestPerceptualColor(
+        candidate?.rgb ?? { r: 255, g: 255, b: 255 },
+        palette,
+        nearestCache
+      );
+
+      return {
+        x,
+        y,
+        colorId: color.id,
+        code: color.code,
+        hex: color.hex
+      };
+    })
+  );
+}
+
+function applyExplicitCleanup(
+  cells: PatternCell[][],
+  settings: PatternGenerationSettings,
+  palette: BeadColor[]
+): PatternCell[][] {
+  const rareMerged = mergeRareColors(cells, settings.smallColorMergeCount, palette);
+
+  return mergeSurroundedIslands(rareMerged, settings.isolatedCleanupCount, palette);
+}
+
+function mergeRareColors(
+  cells: PatternCell[][],
+  threshold: number,
+  palette: BeadColor[]
+): PatternCell[][] {
+  if (!Number.isInteger(threshold) || threshold <= 0) {
+    return cells;
+  }
+
+  const counts = countColors(cells);
+  const commonColors = palette.filter((color) => (counts[color.id] ?? 0) >= threshold);
+
+  if (commonColors.length === 0) {
+    return cells;
+  }
+
+  const replacements = new Map<string, BeadColor>();
+
+  for (const color of palette) {
+    const count = counts[color.id] ?? 0;
+
+    if (count > 0 && count < threshold) {
+      replacements.set(color.id, findNearestPerceptualColor(color.rgb, commonColors));
+    }
+  }
+
+  return cells.map((row) =>
+    row.map((cell) => {
+      const replacement = replacements.get(cell.colorId);
+      return replacement ? recolorCell(cell, replacement) : cell;
+    })
+  );
+}
+
+function mergeSurroundedIslands(
+  cells: PatternCell[][],
+  threshold: number,
+  palette: BeadColor[]
+): PatternCell[][] {
+  if (!Number.isInteger(threshold) || threshold <= 0) {
+    return cells;
+  }
+
+  const paletteById = new Map(palette.map((color) => [color.id, color]));
+  const visited = new Set<string>();
+  const replacements = new Map<string, BeadColor>();
+
+  for (const row of cells) {
+    for (const cell of row) {
+      const key = cellKey(cell.x, cell.y);
+
+      if (cell.isEmpty || visited.has(key)) {
+        continue;
+      }
+
+      const component = collectComponent(cells, cell.x, cell.y, cell.colorId, visited);
+
+      if (component.length > threshold) {
+        continue;
+      }
+
+      const boundaryCounts = countBoundaryColors(cells, component, cell.colorId);
+      const boundaryTotal = [...boundaryCounts.values()].reduce((sum, count) => sum + count, 0);
+      const dominant = [...boundaryCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+
+      if (!dominant || dominant[1] < 4 || dominant[1] / Math.max(1, boundaryTotal) < 0.72) {
+        continue;
+      }
+
+      const replacement = paletteById.get(dominant[0]);
+
+      if (!replacement) {
+        continue;
+      }
+
+      for (const point of component) {
+        replacements.set(cellKey(point.x, point.y), replacement);
       }
     }
   }
 
-  const selected = [...hits.values()]
-    .sort((a, b) => b.count - a.count || a.order - b.order)
-    .slice(0, maxColors)
-    .map((hit) => hit.color);
+  return cells.map((row) =>
+    row.map((cell) => {
+      const replacement = replacements.get(cellKey(cell.x, cell.y));
+      return replacement ? recolorCell(cell, replacement) : cell;
+    })
+  );
+}
 
-  return selected.length > 0 ? selected : basePalette.slice(0, maxColors);
+function collectComponent(
+  cells: PatternCell[][],
+  startX: number,
+  startY: number,
+  colorId: string,
+  visited: Set<string>
+): Array<{ x: number; y: number }> {
+  const queue = [{ x: startX, y: startY }];
+  const component: Array<{ x: number; y: number }> = [];
+  visited.add(cellKey(startX, startY));
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+
+    if (!current) continue;
+    component.push(current);
+
+    for (const [x, y] of [
+      [current.x + 1, current.y],
+      [current.x - 1, current.y],
+      [current.x, current.y + 1],
+      [current.x, current.y - 1]
+    ]) {
+      const next = cells[y]?.[x];
+      const key = cellKey(x, y);
+
+      if (!next || next.colorId !== colorId || visited.has(key)) continue;
+      visited.add(key);
+      queue.push({ x, y });
+    }
+  }
+
+  return component;
+}
+
+function countBoundaryColors(
+  cells: PatternCell[][],
+  component: Array<{ x: number; y: number }>,
+  colorId: string
+): Map<string, number> {
+  const counts = new Map<string, number>();
+
+  for (const point of component) {
+    for (const [x, y] of [
+      [point.x + 1, point.y],
+      [point.x - 1, point.y],
+      [point.x, point.y + 1],
+      [point.x, point.y - 1]
+    ]) {
+      const neighbor = cells[y]?.[x];
+
+      if (!neighbor || neighbor.isEmpty || neighbor.colorId === colorId) continue;
+      counts.set(neighbor.colorId, (counts.get(neighbor.colorId) ?? 0) + 1);
+    }
+  }
+
+  return counts;
+}
+
+function recolorCell(cell: PatternCell, color: BeadColor): PatternCell {
+  return { ...cell, colorId: color.id, code: color.code, hex: color.hex };
+}
+
+function validateSampleDimensions(samples: GridSample[][], width: number, height: number): void {
+  if (samples.length !== height || samples.some((row) => row.length !== width)) {
+    throw new Error("Sample dimensions must match generator settings.");
+  }
 }
 
 function readPixel(imageData: ImageData, x: number, y: number): RgbColor {
   const index = (y * imageData.width + x) * 4;
-
   return {
     r: imageData.data[index] ?? 0,
     g: imageData.data[index + 1] ?? 0,
     b: imageData.data[index + 2] ?? 0
   };
+}
+
+function cellKey(x: number, y: number): string {
+  return `${x},${y}`;
 }

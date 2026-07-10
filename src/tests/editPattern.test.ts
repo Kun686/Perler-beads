@@ -1,0 +1,136 @@
+import { describe, expect, test } from "vitest";
+import type { BeadColor } from "../types/bead";
+import type { BeadPattern, PatternCell } from "../types/pattern";
+import {
+  EMPTY_CELL_COLOR_ID,
+  erasePatternCell,
+  floodErasePatternColor,
+  mirrorPatternHorizontally,
+  paintPatternCell,
+  replacePatternColor
+} from "../lib/beads/editPattern";
+
+const red: BeadColor = {
+  id: "red",
+  code: "R1",
+  name: "Red",
+  hex: "#FF0000",
+  rgb: { r: 255, g: 0, b: 0 }
+};
+
+const blue: BeadColor = {
+  id: "blue",
+  code: "B1",
+  name: "Blue",
+  hex: "#0000FF",
+  rgb: { r: 0, g: 0, b: 255 }
+};
+
+const green: BeadColor = {
+  id: "green",
+  code: "G1",
+  name: "Green",
+  hex: "#00FF00",
+  rgb: { r: 0, g: 255, b: 0 }
+};
+
+function patternFromRows(rows: BeadColor[][]): BeadPattern {
+  const cells = rows.map((row, y) =>
+    row.map(
+      (color, x): PatternCell => ({
+        x,
+        y,
+        colorId: color.id,
+        code: color.code,
+        hex: color.hex
+      })
+    )
+  );
+
+  return {
+    width: rows[0]?.length ?? 0,
+    height: rows.length,
+    cells,
+    palette: [red, blue, green],
+    colorCounts: countCells(cells),
+    canvasCells: rows.length * (rows[0]?.length ?? 0),
+    emptyCells: 0,
+    totalBeads: rows.length * (rows[0]?.length ?? 0),
+    board: {
+      width: 29,
+      height: 29,
+      columns: 1,
+      rows: 1,
+      total: 1
+    }
+  };
+}
+
+function countCells(cells: PatternCell[][]): Record<string, number> {
+  const counts: Record<string, number> = {};
+
+  for (const row of cells) {
+    for (const cell of row) {
+      counts[cell.colorId] = (counts[cell.colorId] ?? 0) + 1;
+    }
+  }
+
+  return counts;
+}
+
+describe("editPattern", () => {
+  test("replaces one color with another and merges counts", () => {
+    const pattern = patternFromRows([
+      [red, blue],
+      [red, green]
+    ]);
+
+    const next = replacePatternColor(pattern, red.id, blue);
+
+    expect(next.colorCounts).toEqual({ blue: 3, green: 1 });
+    expect(next.cells[0][0]).toMatchObject({ colorId: "blue", code: "B1", hex: "#0000FF" });
+    expect(next.totalBeads).toBe(4);
+  });
+
+  test("paints and erases a single cell", () => {
+    const pattern = patternFromRows([[red, blue]]);
+    const painted = paintPatternCell(pattern, 0, 0, green);
+    const erased = erasePatternCell(painted, 1, 0);
+
+    expect(painted.colorCounts).toEqual({ green: 1, blue: 1 });
+    expect(erased.cells[0][1].colorId).toBe(EMPTY_CELL_COLOR_ID);
+    expect(erased.colorCounts).toEqual({ green: 1 });
+    expect(erased.totalBeads).toBe(1);
+  });
+
+  test("flood erases only connected same-color cells", () => {
+    const pattern = patternFromRows([
+      [red, red, blue],
+      [blue, blue, blue],
+      [blue, red, blue]
+    ]);
+
+    const next = floodErasePatternColor(pattern, 0, 0);
+
+    expect(next.colorCounts).toEqual({ red: 1, blue: 6 });
+    expect(next.cells[0][0].colorId).toBe(EMPTY_CELL_COLOR_ID);
+    expect(next.cells[0][1].colorId).toBe(EMPTY_CELL_COLOR_ID);
+    expect(next.cells[2][1].colorId).toBe("red");
+  });
+
+  test("mirrors the pattern horizontally and updates cell coordinates", () => {
+    const pattern = patternFromRows([
+      [red, blue, green],
+      [green, red, blue]
+    ]);
+
+    const next = mirrorPatternHorizontally(pattern);
+
+    expect(next.cells.map((row) => row.map((cell) => cell.colorId))).toEqual([
+      ["green", "blue", "red"],
+      ["blue", "red", "green"]
+    ]);
+    expect(next.cells[0].map((cell) => cell.x)).toEqual([0, 1, 2]);
+    expect(next.colorCounts).toEqual(pattern.colorCounts);
+  });
+});

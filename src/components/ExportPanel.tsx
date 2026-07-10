@@ -1,5 +1,6 @@
 import { downloadMaterialsCsv } from "../lib/export/exportCsv";
 import { downloadPatternPng } from "../lib/export/exportPng";
+import { FileDown, ImageDown } from "lucide-react";
 import type { BeadPattern } from "../types/pattern";
 import type { GeneratorSettings } from "../types/settings";
 
@@ -18,6 +19,7 @@ export function ExportPanel({ pattern, settings }: ExportPanelProps) {
           if (pattern) downloadPatternPng(pattern, settings);
         }}
       >
+        <ImageDown size={18} aria-hidden="true" />
         下载 PNG 图纸
       </button>
       <button
@@ -27,6 +29,7 @@ export function ExportPanel({ pattern, settings }: ExportPanelProps) {
           if (pattern) downloadMaterialsCsv(pattern);
         }}
       >
+        <FileDown size={18} aria-hidden="true" />
         下载 CSV 材料清单
       </button>
     </div>

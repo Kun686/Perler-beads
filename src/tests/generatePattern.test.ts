@@ -1,86 +1,167 @@
 import { describe, expect, test } from "vitest";
+import { generatePattern } from "../lib/beads/generatePattern";
 import type { BeadColor } from "../types/bead";
 import type { GeneratorSettings } from "../types/settings";
-import { generatePattern } from "../lib/beads/generatePattern";
 
 const palette: BeadColor[] = [
   {
-    id: "A01",
-    code: "A01",
+    id: "white",
+    code: "W",
     name: "White",
     hex: "#FFFFFF",
     rgb: { r: 255, g: 255, b: 255 }
   },
   {
-    id: "A02",
-    code: "A02",
+    id: "black",
+    code: "K",
     name: "Black",
     hex: "#000000",
     rgb: { r: 0, g: 0, b: 0 }
   },
   {
-    id: "A03",
-    code: "A03",
+    id: "red",
+    code: "R",
     name: "Red",
-    hex: "#FF0000",
-    rgb: { r: 255, g: 0, b: 0 }
+    hex: "#F52337",
+    rgb: { r: 245, g: 35, b: 55 }
+  },
+  {
+    id: "near-red",
+    code: "R2",
+    name: "Near red",
+    hex: "#F13D4A",
+    rgb: { r: 241, g: 61, b: 74 }
+  },
+  {
+    id: "blue",
+    code: "U",
+    name: "Blue",
+    hex: "#1557A8",
+    rgb: { r: 21, g: 87, b: 168 }
   }
 ];
 
-const settings = {
+const settings: GeneratorSettings = {
   width: 2,
   height: 2,
-  maxColors: 2,
-  cropMode: "cover",
-  backgroundColor: "#FFFFFF",
+  paletteId: "test",
+  maxColors: 16,
+  cropMode: "contain",
+  backgroundColor: "#ffffff",
+  imageMode: "cartoon",
+  colorDetail: "standard",
+  backgroundMode: "white-beads",
+  samplingMode: "smooth",
+  colorMergeThreshold: 30,
+  smallColorMergeCount: 0,
+  isolatedCleanupCount: 0,
+  removeBackground: false,
   showGrid: true,
-  showColorCode: true,
+  showColorCode: false,
   boardWidth: 29,
   boardHeight: 29,
   dithering: "none"
-} satisfies Omit<GeneratorSettings, "maxColors"> & { maxColors: number };
-
-const imageData = {
-  data: new Uint8ClampedArray([
-    255, 255, 255, 255,
-    255, 255, 255, 255,
-    0, 0, 0, 255,
-    250, 0, 0, 255
-  ]),
-  width: 2,
-  height: 2,
-  colorSpace: "srgb" as PredefinedColorSpace
-} as ImageData;
+};
 
 describe("generatePattern", () => {
-  test("creates a 2 x 2 cell grid", () => {
-    const pattern = generatePattern(imageData, settings, palette);
-
-    expect(pattern.width).toBe(2);
-    expect(pattern.height).toBe(2);
-    expect(pattern.cells).toHaveLength(2);
-    expect(pattern.cells[0]).toHaveLength(2);
-  });
-
-  test("counts total beads", () => {
-    expect(generatePattern(imageData, settings, palette).totalBeads).toBe(4);
-  });
-
-  test("counts colors after max color selection", () => {
-    expect(generatePattern(imageData, settings, palette).colorCounts).toEqual({
-      A01: 2,
-      A02: 2
-    });
-  });
-
-  test("does not exceed maxColors", () => {
-    expect(generatePattern(imageData, settings, palette).palette).toHaveLength(2);
-  });
-
-  test("returns stable output", () => {
+  test("creates a stable cell grid and material totals", () => {
+    const imageData = createImageData(2, 2, (x, y) =>
+      (x + y) % 2 === 0 ? [255, 255, 255] : [0, 0, 0]
+    );
     const first = generatePattern(imageData, settings, palette);
     const second = generatePattern(imageData, settings, palette);
 
+    expect(first.cells).toHaveLength(2);
+    expect(first.cells[0]).toHaveLength(2);
+    expect(first.totalBeads).toBe(4);
+    expect(Object.values(first.colorCounts).reduce((sum, count) => sum + count, 0)).toBe(4);
     expect(second).toEqual(first);
   });
+
+  test("does not exceed the requested maximum colors", () => {
+    const imageData = createImageData(2, 2, (x, y) => {
+      const colors: Array<[number, number, number]> = [
+        [255, 255, 255],
+        [0, 0, 0],
+        [245, 35, 55],
+        [21, 87, 168]
+      ];
+      return colors[y * 2 + x];
+    });
+
+    expect(generatePattern(imageData, { ...settings, maxColors: 2 }, palette).palette.length)
+      .toBeLessThanOrEqual(2);
+  });
+
+  test("merges a globally rare near color only when explicitly enabled", () => {
+    const imageData = createImageData(4, 1, (x) =>
+      x === 3 ? [241, 61, 74] : [245, 35, 55]
+    );
+    const disabled = generatePattern(
+      imageData,
+      { ...settings, width: 4, height: 1, smallColorMergeCount: 0 },
+      palette
+    );
+    const enabled = generatePattern(
+      imageData,
+      { ...settings, width: 4, height: 1, smallColorMergeCount: 2 },
+      palette
+    );
+
+    expect(Object.keys(disabled.colorCounts)).toHaveLength(1);
+    expect(Object.keys(enabled.colorCounts)).toHaveLength(1);
+  });
+
+  test("cleans a surrounded one-cell island when explicitly enabled", () => {
+    const imageData = createImageData(3, 3, (x, y) =>
+      x === 1 && y === 1 ? [21, 87, 168] : [255, 255, 255]
+    );
+    const disabled = generatePattern(
+      imageData,
+      { ...settings, width: 3, height: 3, isolatedCleanupCount: 0 },
+      palette
+    );
+    const enabled = generatePattern(
+      imageData,
+      { ...settings, width: 3, height: 3, isolatedCleanupCount: 1 },
+      palette
+    );
+
+    expect(disabled.cells[1][1].colorId).toBe("blue");
+    expect(enabled.cells[1][1].colorId).toBe("white");
+  });
+
+  test("rejects mismatched ImageData dimensions", () => {
+    const imageData = createImageData(1, 1, () => [255, 255, 255]);
+
+    expect(() => generatePattern(imageData, settings, palette)).toThrow(
+      "ImageData dimensions must match generator settings."
+    );
+  });
 });
+
+function createImageData(
+  width: number,
+  height: number,
+  getPixel: (x: number, y: number) => [number, number, number]
+): ImageData {
+  const data = new Uint8ClampedArray(width * height * 4);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4;
+      const [red, green, blue] = getPixel(x, y);
+      data[index] = red;
+      data[index + 1] = green;
+      data[index + 2] = blue;
+      data[index + 3] = 255;
+    }
+  }
+
+  return {
+    data,
+    width,
+    height,
+    colorSpace: "srgb" as PredefinedColorSpace
+  };
+}

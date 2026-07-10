@@ -1,42 +1,70 @@
 import { useEffect, useMemo, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 import { ColorStatsTable } from "../components/ColorStatsTable";
 import { ErrorMessage } from "../components/ErrorMessage";
 import { ExportPanel } from "../components/ExportPanel";
 import { ImageUploader } from "../components/ImageUploader";
 import { PatternPreview } from "../components/PatternPreview";
 import { SettingsPanel } from "../components/SettingsPanel";
-import { generatePattern } from "../lib/beads/generatePattern";
-import { BASE_BEAD_PALETTE } from "../lib/beads/palette";
-import { resizeImageToGrid } from "../lib/image/resizeImageToGrid";
+import {
+  erasePatternCell,
+  floodErasePatternColor,
+  isCellEmpty,
+  mirrorPatternHorizontally,
+  paintPatternCell,
+  replacePatternColor
+} from "../lib/beads/editPattern";
+import { generatePattern, generatePatternFromSamples } from "../lib/beads/generatePattern";
+import { getPaletteById } from "../lib/beads/paletteRegistry";
+import { resizeImageToGrid, resizeImageToSamples } from "../lib/image/resizeImageToGrid";
+import { DEFAULT_GENERATOR_SETTINGS } from "../lib/settings/generatorPresets";
+import {
+  applyPatternEdit,
+  redoPatternEdit,
+  replacePatternBaseline,
+  resetPatternEdits,
+  undoPatternEdit,
+  type PatternHistoryState
+} from "../lib/history/patternHistory";
 import { validateSettings } from "../lib/validation/validateSettings";
 import type { BeadPattern } from "../types/pattern";
 import type { GeneratorSettings } from "../types/settings";
-
-const defaultSettings: GeneratorSettings = {
-  width: 58,
-  height: 58,
-  maxColors: 32,
-  cropMode: "cover",
-  backgroundColor: "#ffffff",
-  showGrid: true,
-  showColorCode: false,
-  boardWidth: 29,
-  boardHeight: 29,
-  dithering: "none"
-};
+import type { PatternTool } from "../types/tools";
 
 export default function App() {
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [imageElement, setImageElement] = useState<HTMLImageElement | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [settings, setSettings] = useState<GeneratorSettings>(defaultSettings);
-  const [pattern, setPattern] = useState<BeadPattern | null>(null);
+  const [settings, setSettings] = useState<GeneratorSettings>(DEFAULT_GENERATOR_SETTINGS);
+  const [patternHistory, setPatternHistory] = useState<PatternHistoryState | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isDirty, setIsDirty] = useState(false);
+  const [selectedColorId, setSelectedColorId] = useState<string | null>(null);
+  const [activeTool, setActiveTool] = useState<PatternTool>("paint");
+  const [brushColorId, setBrushColorId] = useState<string | null>(null);
+  const pattern = patternHistory?.present ?? null;
 
+  const activePalette = useMemo(() => getPaletteById(settings.paletteId), [settings.paletteId]);
   const settingsValidation = useMemo(() => validateSettings(settings), [settings]);
-  const canGenerate = Boolean(imageElement) && settingsValidation.ok;
+  const sourceAspectRatio = useMemo(() => {
+    if (!imageElement) {
+      return null;
+    }
+
+    const sourceWidth = imageElement.naturalWidth || imageElement.width;
+    const sourceHeight = imageElement.naturalHeight || imageElement.height;
+
+    return sourceWidth > 0 && sourceHeight > 0 ? sourceWidth / sourceHeight : null;
+  }, [imageElement]);
+  const brushColor = useMemo(
+    () =>
+      activePalette.colors.find((color) => color.id === brushColorId) ??
+      pattern?.palette.find((color) => color.id === brushColorId) ??
+      pattern?.palette[0] ??
+      activePalette.colors[0] ??
+      null,
+    [activePalette.colors, brushColorId, pattern?.palette]
+  );
 
   useEffect(() => {
     return () => {
@@ -48,55 +76,184 @@ export default function App() {
 
   function handleSettingsChange(nextSettings: GeneratorSettings) {
     setSettings(nextSettings);
-
-    if (pattern) {
-      setIsDirty(true);
-    }
   }
 
-  async function handleGenerate() {
+  useEffect(() => {
     if (!imageElement) {
-      setErrorMessage("请先上传一张图片。");
-      return;
-    }
-
-    const validation = validateSettings(settings);
-
-    if (!validation.ok) {
-      setErrorMessage(validation.message);
-      return;
-    }
-
-    setIsGenerating(true);
-    setErrorMessage(null);
-
-    try {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const imageData = resizeImageToGrid(
-        imageElement,
-        settings.width,
-        settings.height,
-        settings.cropMode,
-        settings.backgroundColor
-      );
-      const nextPattern = generatePattern(imageData, settings, BASE_BEAD_PALETTE);
-
-      setPattern(nextPattern);
-      setIsDirty(false);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "生成失败，请重试。");
-    } finally {
       setIsGenerating(false);
+      return;
     }
+
+    if (!settingsValidation.ok) {
+      setIsGenerating(false);
+      return;
+    }
+
+    let isCancelled = false;
+    setIsGenerating(true);
+
+    const frameId = requestAnimationFrame(() => {
+      try {
+        const processingOptions = {
+          samplingMode: settings.imageMode === "photo" ? ("smooth" as const) : ("auto" as const),
+          colorMergeThreshold: settings.colorMergeThreshold,
+          removeBackground: settings.backgroundMode === "empty"
+        };
+        const nextPattern =
+          settings.imageMode === "photo"
+            ? generatePattern(
+                resizeImageToGrid(
+                  imageElement,
+                  settings.width,
+                  settings.height,
+                  settings.cropMode,
+                  settings.backgroundColor,
+                  processingOptions
+                ),
+                settings,
+                activePalette.colors
+              )
+            : generatePatternFromSamples(
+                resizeImageToSamples(
+                  imageElement,
+                  settings.width,
+                  settings.height,
+                  settings.cropMode,
+                  settings.backgroundColor,
+                  processingOptions
+                ),
+                settings,
+                activePalette.colors
+              );
+
+        if (isCancelled) {
+          return;
+        }
+
+        setPatternHistory((currentHistory) =>
+          replacePatternBaseline(currentHistory, nextPattern)
+        );
+        setSelectedColorId((currentColorId) =>
+          currentColorId && nextPattern.colorCounts[currentColorId] ? currentColorId : null
+        );
+        setBrushColorId((currentColorId) =>
+          nextPattern.palette.some((color) => color.id === currentColorId)
+            ? currentColorId
+            : nextPattern.palette[0]?.id ?? activePalette.colors[0]?.id ?? null
+        );
+        setErrorMessage(null);
+      } catch (error) {
+        if (!isCancelled) {
+          setErrorMessage(error instanceof Error ? error.message : "生成失败，请重试。");
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsGenerating(false);
+        }
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+      cancelAnimationFrame(frameId);
+    };
+  }, [
+    activePalette,
+    imageElement,
+    settings.backgroundColor,
+    settings.boardHeight,
+    settings.boardWidth,
+    settings.colorMergeThreshold,
+    settings.cropMode,
+    settings.dithering,
+    settings.height,
+    settings.imageMode,
+    settings.isolatedCleanupCount,
+    settings.maxColors,
+    settings.backgroundMode,
+    settings.smallColorMergeCount,
+    settings.width,
+    settingsValidation.ok
+  ]);
+
+  function handleColorSelect(colorId: string) {
+    setBrushColorId(colorId);
+    setSelectedColorId((currentColorId) => (currentColorId === colorId ? null : colorId));
+  }
+
+  function handleReplaceColor(sourceColorId: string, targetColorId: string) {
+    const targetColor = activePalette.colors.find((color) => color.id === targetColorId);
+
+    if (!targetColor) {
+      return;
+    }
+
+    applyEdit((currentPattern) =>
+      replacePatternColor(currentPattern, sourceColorId, targetColor)
+    );
+    setSelectedColorId((currentColorId) =>
+      currentColorId === sourceColorId ? targetColor.id : currentColorId
+    );
+    setBrushColorId((currentColorId) =>
+      currentColorId === sourceColorId ? targetColor.id : currentColorId
+    );
+  }
+
+  function handleCellAction(x: number, y: number) {
+    if (activeTool === "pick") {
+      const cell = pattern?.cells[y]?.[x];
+
+      if (cell && !isCellEmpty(cell)) {
+        setBrushColorId(cell.colorId);
+        setActiveTool("paint");
+      }
+
+      return;
+    }
+
+    if (activeTool === "paint" && !brushColor) {
+      return;
+    }
+
+    applyEdit((currentPattern) => {
+      if (activeTool === "paint" && brushColor) {
+        return paintPatternCell(currentPattern, x, y, brushColor);
+      }
+
+      if (activeTool === "erase") {
+        return erasePatternCell(currentPattern, x, y);
+      }
+
+      if (activeTool === "magic") {
+        return floodErasePatternColor(currentPattern, x, y);
+      }
+
+      return currentPattern;
+    });
+  }
+
+  function handleMirror() {
+    applyEdit(mirrorPatternHorizontally);
+  }
+
+  function applyEdit(transform: (pattern: BeadPattern) => BeadPattern) {
+    setPatternHistory((currentHistory) => {
+      if (!currentHistory) {
+        return currentHistory;
+      }
+
+      return applyPatternEdit(currentHistory, transform(currentHistory.present));
+    });
   }
 
   return (
     <div className="app-shell">
       <header className="app-header">
-        <div>
+        <div className="brand-lockup">
           <h1>拼豆图纸生成器</h1>
-          <p>上传图片，选择尺寸和颜色数量，在本地浏览器生成可制作的拼豆图纸。</p>
+          <p>卡通优先的可制作图纸</p>
         </div>
+        <span className="privacy-badge"><ShieldCheck size={16} aria-hidden="true" />图片仅本地处理</span>
       </header>
 
       <main className="app-layout">
@@ -109,21 +266,17 @@ export default function App() {
               setUploadedFile(file);
               setImageElement(image);
               setPreviewUrl(nextPreviewUrl);
-              setPattern(null);
-              setIsDirty(false);
+              setPatternHistory(null);
+              setSelectedColorId(null);
               setErrorMessage(null);
             }}
             onError={setErrorMessage}
           />
           <SettingsPanel
             settings={settings}
-            canGenerate={canGenerate}
             isGenerating={isGenerating}
-            isDirty={isDirty}
+            sourceAspectRatio={sourceAspectRatio}
             onChange={handleSettingsChange}
-            onGenerate={() => {
-              void handleGenerate();
-            }}
           />
         </section>
 
@@ -138,17 +291,41 @@ export default function App() {
           </div>
           <ErrorMessage message={errorMessage} />
           {!settingsValidation.ok ? <ErrorMessage message={settingsValidation.message} /> : null}
-          <PatternPreview pattern={pattern} settings={settings} isDirty={isDirty} />
+          <PatternPreview
+            pattern={pattern}
+            previewUrl={previewUrl}
+            isGenerating={isGenerating}
+            settings={settings}
+            activeTool={activeTool}
+            brushColor={brushColor}
+            visibleColorId={selectedColorId}
+            onToolChange={setActiveTool}
+            onMirror={handleMirror}
+            canUndo={Boolean(patternHistory?.past.length)}
+            canRedo={Boolean(patternHistory?.future.length)}
+            canReset={Boolean(patternHistory && patternHistory.present !== patternHistory.baseline)}
+            onUndo={() => setPatternHistory((state) => (state ? undoPatternEdit(state) : state))}
+            onRedo={() => setPatternHistory((state) => (state ? redoPatternEdit(state) : state))}
+            onReset={() => setPatternHistory((state) => (state ? resetPatternEdits(state) : state))}
+            onCellAction={handleCellAction}
+          />
         </section>
 
         <section className="panel stats-panel" aria-labelledby="stats-heading">
           <h2 id="stats-heading">材料统计与导出</h2>
-          <ColorStatsTable pattern={pattern} />
+          <ColorStatsTable
+            pattern={pattern}
+            availableColors={activePalette.colors}
+            selectedColorId={selectedColorId}
+            brushColorId={brushColor?.id ?? null}
+            onColorSelect={handleColorSelect}
+            onReplaceColor={handleReplaceColor}
+          />
           <ExportPanel pattern={pattern} settings={settings} />
         </section>
       </main>
 
-      <footer className="app-footer">隐私说明：图片仅在本地浏览器处理，不上传服务器。</footer>
+      <footer className="app-footer">图纸与材料清单均在当前浏览器生成。</footer>
     </div>
   );
 }

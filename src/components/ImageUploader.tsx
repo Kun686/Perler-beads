@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ImagePlus } from "lucide-react";
 import { loadImageFromFile } from "../lib/image/loadImage";
 import { validateImageFile } from "../lib/validation/validateImageFile";
 
@@ -79,6 +80,7 @@ export function ImageUploader({
 
       <div className="upload-actions">
         <button type="button" className="primary-button" onClick={() => inputRef.current?.click()}>
+          <ImagePlus size={18} aria-hidden="true" />
           {isLoading ? "读取中..." : "选择图片"}
         </button>
         <p>支持 JPG / PNG / WEBP，建议上传清晰正方形图片。</p>

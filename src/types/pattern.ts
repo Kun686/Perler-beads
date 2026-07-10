@@ -6,6 +6,7 @@ export type PatternCell = {
   colorId: string;
   hex: string;
   code: string;
+  isEmpty?: boolean;
 };
 
 export type BoardInfo = {
@@ -22,6 +23,8 @@ export type BeadPattern = {
   cells: PatternCell[][];
   palette: BeadColor[];
   colorCounts: Record<string, number>;
+  canvasCells: number;
+  emptyCells: number;
   totalBeads: number;
   board: BoardInfo;
 };

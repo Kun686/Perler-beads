@@ -1,12 +1,29 @@
+import { useState } from "react";
+import { Replace } from "lucide-react";
+import type { BeadColor } from "../types/bead";
 import type { BeadPattern } from "../types/pattern";
 
 type ColorStatsTableProps = {
   pattern: BeadPattern | null;
+  availableColors: BeadColor[];
+  selectedColorId: string | null;
+  brushColorId: string | null;
+  onColorSelect: (colorId: string) => void;
+  onReplaceColor: (sourceColorId: string, targetColorId: string) => void;
 };
 
-export function ColorStatsTable({ pattern }: ColorStatsTableProps) {
+export function ColorStatsTable({
+  pattern,
+  availableColors,
+  selectedColorId,
+  brushColorId,
+  onColorSelect,
+  onReplaceColor
+}: ColorStatsTableProps) {
+  const [replacingColorId, setReplacingColorId] = useState<string | null>(null);
+
   if (!pattern) {
-    return <p className="muted">生成图纸后显示每种颜色需要的豆子数量。</p>;
+    return <p className="muted">上传图片后显示材料清单。</p>;
   }
 
   const rows = [...pattern.palette]
@@ -16,59 +33,113 @@ export function ColorStatsTable({ pattern }: ColorStatsTableProps) {
         (pattern.colorCounts[b.id] ?? 0) - (pattern.colorCounts[a.id] ?? 0) ||
         a.code.localeCompare(b.code)
     );
-  const countedTotal = rows.reduce((sum, color) => sum + (pattern.colorCounts[color.id] ?? 0), 0);
 
   return (
     <div className="stats-stack">
       <dl className="summary-grid">
         <div>
-          <dt>总豆子</dt>
+          <dt>实际豆子</dt>
           <dd>{pattern.totalBeads.toLocaleString()}</dd>
         </div>
         <div>
-          <dt>板子数量</dt>
-          <dd>{pattern.board.total}</dd>
+          <dt>留空</dt>
+          <dd>{pattern.emptyCells.toLocaleString()}</dd>
         </div>
         <div>
-          <dt>分板</dt>
-          <dd>{pattern.board.columns} x {pattern.board.rows}</dd>
+          <dt>使用颜色</dt>
+          <dd>{rows.length}</dd>
         </div>
         <div>
-          <dt>统计校验</dt>
-          <dd>{countedTotal.toLocaleString()}</dd>
+          <dt>板子</dt>
+          <dd>{pattern.board.columns} × {pattern.board.rows}</dd>
         </div>
       </dl>
 
-      <div className="table-scroll">
-        <table className="color-table">
-          <thead>
-            <tr>
-              <th>编号</th>
-              <th>颜色</th>
-              <th>名称</th>
-              <th>HEX</th>
-              <th>数量</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((color) => (
-              <tr key={color.id}>
-                <td>{color.code}</td>
-                <td>
+      <div className="color-list" aria-label="颜色明细">
+        <div className="color-list-header">
+          <span>颜色</span>
+          <span>数量</span>
+          <span>占比</span>
+          <span className="visually-hidden">操作</span>
+        </div>
+        {rows.map((color) => {
+          const count = pattern.colorCounts[color.id] ?? 0;
+          const ratio = pattern.totalBeads > 0 ? count / pattern.totalBeads : 0;
+          const isReplacing = replacingColorId === color.id;
+
+          return (
+            <div
+              key={color.id}
+              className={[
+                "color-list-item",
+                selectedColorId === color.id ? "selected-color-row" : "",
+                brushColorId === color.id ? "brush-color-row" : ""
+              ].filter(Boolean).join(" ")}
+            >
+              <div className="color-list-row">
+                <button
+                  type="button"
+                  className="color-detail-button"
+                  aria-pressed={selectedColorId === color.id}
+                  onClick={() => onColorSelect(color.id)}
+                >
                   <span
                     className="color-swatch"
                     style={{ backgroundColor: color.hex }}
-                    aria-label={`${color.name} 色块`}
+                    aria-hidden="true"
                   />
-                </td>
-                <td>{color.name}</td>
-                <td>{color.hex}</td>
-                <td>{(pattern.colorCounts[color.id] ?? 0).toLocaleString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <span className="color-identity">
+                    <strong>{color.code}</strong>
+                    <small>{color.hex}</small>
+                  </span>
+                </button>
+                <span className="color-count">{count.toLocaleString()}</span>
+                <span className="color-ratio">{formatPercent(ratio)}</span>
+                <button
+                  type="button"
+                  className="replace-button"
+                  title={`替换 ${color.code}`}
+                  aria-label={`替换 ${color.code}`}
+                  aria-expanded={isReplacing}
+                  onClick={() => setReplacingColorId(isReplacing ? null : color.id)}
+                >
+                  <Replace size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              {isReplacing ? (
+                <div className="replace-panel">
+                  <label>
+                    替换为
+                    <select
+                      autoFocus
+                      defaultValue=""
+                      onChange={(event) => {
+                        if (!event.target.value) return;
+                        onReplaceColor(color.id, event.target.value);
+                        setReplacingColorId(null);
+                      }}
+                    >
+                      <option value="">选择色号</option>
+                      {availableColors
+                        .filter((candidate) => candidate.id !== color.id)
+                        .map((candidate) => (
+                          <option key={candidate.id} value={candidate.id}>
+                            {candidate.code} · {candidate.hex}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
+}
+
+function formatPercent(value: number): string {
+  return `${(value * 100).toFixed(value > 0 && value < 0.01 ? 2 : 1)}%`;
 }

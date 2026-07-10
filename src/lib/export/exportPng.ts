@@ -6,10 +6,11 @@ export function downloadPatternPng(pattern: BeadPattern, settings: GeneratorSett
   const canvas = document.createElement("canvas");
 
   renderPatternToCanvas(canvas, pattern, {
-    cellSize: settings.showColorCode ? 24 : 14,
+    cellSize: 14,
     showGrid: settings.showGrid,
-    showColorCode: settings.showColorCode,
-    showBoardLines: true
+    showColorCode: false,
+    showBoardLines: true,
+    showBoardLabels: false
   });
 
   canvas.toBlob((blob) => {

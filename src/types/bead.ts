@@ -1,13 +1,8 @@
-export type RgbColor = {
-  r: number;
-  g: number;
-  b: number;
-};
+import type { BeadPaletteColor } from "./palette";
 
-export type BeadColor = {
-  id: string;
-  code: string;
-  name: string;
-  hex: string;
-  rgb: RgbColor;
-};
+export type { RgbColor } from "./palette";
+
+type LegacyBeadColorFields = "id" | "code" | "name" | "hex" | "rgb";
+
+export type BeadColor = Pick<BeadPaletteColor, LegacyBeadColorFields> &
+  Partial<Omit<BeadPaletteColor, LegacyBeadColorFields>>;

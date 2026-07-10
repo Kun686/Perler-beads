@@ -1,0 +1,219 @@
+import { describe, expect, test } from "vitest";
+import { generatePatternFromSamples } from "../lib/beads/generatePattern";
+import type { BeadColor, RgbColor } from "../types/bead";
+import type { GridCandidateKind, GridSample } from "../types/processing";
+import type { GeneratorSettings } from "../types/settings";
+
+const palette: BeadColor[] = [
+  color("white", "W", "#FFFFFF", { r: 255, g: 255, b: 255 }),
+  color("black", "K", "#000000", { r: 0, g: 0, b: 0 }),
+  color("red", "R", "#F52337", { r: 245, g: 35, b: 55 }),
+  color("red-near", "R2", "#F13D4A", { r: 241, g: 61, b: 74 }),
+  color("red-dark", "R3", "#BC0028", { r: 188, g: 0, b: 40 }),
+  color("yellow", "Y", "#FFC830", { r: 255, g: 200, b: 48 }),
+  color("olive", "O", "#8D7A35", { r: 141, g: 122, b: 53 }),
+  color("brown", "B", "#78524B", { r: 120, g: 82, b: 75 }),
+  color("blue", "U", "#1557A8", { r: 21, g: 87, b: 168 }),
+  color("light-gray", "G", "#CECDD5", { r: 206, g: 205, b: 213 }),
+  color("mid-gray", "G2", "#949FA3", { r: 148, g: 159, b: 163 })
+];
+
+const settings: GeneratorSettings = {
+  width: 5,
+  height: 3,
+  paletteId: "test",
+  maxColors: 16,
+  cropMode: "contain",
+  backgroundColor: "#ffffff",
+  imageMode: "cartoon",
+  colorDetail: "standard",
+  backgroundMode: "white-beads",
+  samplingMode: "auto",
+  colorMergeThreshold: 30,
+  smallColorMergeCount: 0,
+  isolatedCleanupCount: 0,
+  removeBackground: false,
+  showGrid: true,
+  showColorCode: false,
+  boardWidth: 29,
+  boardHeight: 29,
+  dithering: "none"
+};
+
+describe("cartoon pattern pipeline", () => {
+  test("preserves symmetric dark eye components", () => {
+    const samples = grid(5, 3, () => sample("background", { r: 255, g: 255, b: 255 }));
+    samples[1][1] = sample("outline", { r: 0, g: 0, b: 0 }, true);
+    samples[1][3] = sample("outline", { r: 0, g: 0, b: 0 }, true);
+
+    const result = generatePatternFromSamples(samples, settings, palette);
+    const codes = result.cells.map((row) => row.map((cell) => cell.code));
+
+    expect(codes).toEqual(codes.map((row) => [...row].reverse()));
+    expect(result.cells[1][1].colorId).toBe("black");
+    expect(result.cells[1][3].colorId).toBe("black");
+  });
+
+  test("keeps a yellow detail out of brown and olive palette colors", () => {
+    const samples = grid(3, 3, () => sample("background", { r: 255, g: 255, b: 255 }));
+    samples[1][1] = {
+      ...sample("color", { r: 252, g: 205, b: 35 }, true),
+      candidates: [
+        candidate("color", { r: 252, g: 205, b: 35 }, 0.18, true),
+        candidate("color", { r: 125, g: 84, b: 55 }, 0.06, false),
+        candidate("outline", { r: 0, g: 0, b: 0 }, 0.05, false)
+      ]
+    };
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 3, height: 3 },
+      palette
+    );
+
+    expect(result.cells[1][1].colorId).toBe("yellow");
+    expect(result.palette.map((item) => item.id)).not.toContain("brown");
+    expect(result.palette.map((item) => item.id)).not.toContain("olive");
+  });
+
+  test("preserves separate high-confidence regions of the same color", () => {
+    const samples = grid(3, 3, () => sample("background", { r: 255, g: 255, b: 255 }));
+    samples[0][0] = sample("color", { r: 20, g: 90, b: 170 }, true);
+    samples[2][2] = sample("color", { r: 20, g: 90, b: 170 }, true);
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 3, height: 3 },
+      palette
+    );
+
+    expect(result.cells[0][0].colorId).toBe("blue");
+    expect(result.cells[2][2].colorId).toBe("blue");
+    expect(result.colorCounts.blue).toBe(2);
+  });
+
+  test("does not reshape a protected dark component", () => {
+    const samples = grid(3, 3, () => sample("background", { r: 255, g: 255, b: 255 }));
+
+    for (const [x, y] of [[0, 0], [0, 1], [1, 1]] as const) {
+      samples[y][x] = sample("outline", { r: 0, g: 0, b: 0 }, true);
+    }
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 3, height: 3 },
+      palette
+    );
+    const darkCoordinates = result.cells
+      .flat()
+      .filter((cell) => cell.colorId === "black")
+      .map((cell) => `${cell.x},${cell.y}`);
+
+    expect(darkCoordinates).toEqual(["0,0", "0,1", "1,1"]);
+  });
+
+  test("merges visually near red procurement colors", () => {
+    const samples = grid(4, 1, (x) =>
+      sample("color", x % 2 === 0 ? { r: 245, g: 35, b: 55 } : { r: 241, g: 61, b: 74 }, true)
+    );
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 4, height: 1 },
+      palette
+    );
+    const redIds = result.palette.filter((item) => item.id.startsWith("red")).map((item) => item.id);
+
+    expect(redIds).toHaveLength(1);
+  });
+
+  test("merges sparse cartoon shades into their established main colors", () => {
+    const samples = grid(8, 1, (x) => {
+      if (x < 4) return sample("color", { r: 245, g: 35, b: 55 }, true);
+      if (x === 4) return sample("color", { r: 188, g: 0, b: 40 }, true);
+      if (x === 5) return sample("color", { r: 206, g: 205, b: 213 });
+      return sample("background", { r: 255, g: 255, b: 255 }, true);
+    });
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 8, height: 1, imageMode: "cartoon" },
+      palette
+    );
+
+    expect(result.palette.map((item) => item.id)).not.toContain("red-dark");
+    expect(result.palette.map((item) => item.id)).not.toContain("light-gray");
+  });
+
+  test("drops extremely sparse unprotected neutral antialias colors", () => {
+    const samples = grid(20, 5, (x, y) =>
+      x === 19 && y === 4
+        ? sample("color", { r: 148, g: 159, b: 163 })
+        : sample("background", { r: 255, g: 255, b: 255 }, true)
+    );
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 20, height: 5, imageMode: "cartoon" },
+      palette
+    );
+
+    expect(result.palette.map((item) => item.id)).not.toContain("mid-gray");
+    expect(result.colorCounts.white).toBe(100);
+  });
+
+  test("excludes empty background cells from material totals", () => {
+    const samples = grid(2, 2, () => sample("background", { r: 255, g: 255, b: 255 }));
+    samples[0][0] = { ...samples[0][0], isEmpty: true };
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 2, height: 2 },
+      palette
+    );
+
+    expect(result.canvasCells).toBe(4);
+    expect(result.emptyCells).toBe(1);
+    expect(result.totalBeads).toBe(3);
+    expect(Object.values(result.colorCounts).reduce((sum, count) => sum + count, 0)).toBe(3);
+  });
+});
+
+function grid(
+  width: number,
+  height: number,
+  makeSample: (x: number, y: number) => GridSample
+): GridSample[][] {
+  return Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (_, x) => makeSample(x, y))
+  );
+}
+
+function sample(kind: GridCandidateKind, rgb: RgbColor, protectedColor = false): GridSample {
+  return {
+    candidates: [candidate(kind, rgb, 1, protectedColor)],
+    confidence: protectedColor ? 1 : 0.9,
+    edgeCoverage: kind === "outline" ? 1 : 0,
+    backgroundCoverage: kind === "background" ? 1 : 0,
+    isEmpty: false
+  };
+}
+
+function candidate(
+  kind: GridCandidateKind,
+  rgb: RgbColor,
+  coverage: number,
+  protectedColor: boolean
+) {
+  return {
+    kind,
+    rgb,
+    coverage,
+    score: coverage,
+    protected: protectedColor
+  };
+}
+
+function color(id: string, code: string, hex: string, rgb: RgbColor): BeadColor {
+  return { id, code, name: id, hex, rgb };
+}

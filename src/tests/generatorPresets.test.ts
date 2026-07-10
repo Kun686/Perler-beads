@@ -1,0 +1,23 @@
+import { describe, expect, test } from "vitest";
+import {
+  DEFAULT_GENERATOR_SETTINGS,
+  getMaxColorsForDetail
+} from "../lib/settings/generatorPresets";
+
+describe("generator presets", () => {
+  test("defaults to cartoon standard mode", () => {
+    expect(DEFAULT_GENERATOR_SETTINGS.imageMode).toBe("cartoon");
+    expect(DEFAULT_GENERATOR_SETTINGS.colorDetail).toBe("standard");
+    expect(DEFAULT_GENERATOR_SETTINGS.maxColors).toBe(16);
+  });
+
+  test("maps color detail labels to stable maximums", () => {
+    expect(getMaxColorsForDetail("simple")).toBe(8);
+    expect(getMaxColorsForDetail("standard")).toBe(16);
+    expect(getMaxColorsForDetail("rich")).toBe(32);
+  });
+
+  test("uses white beads instead of silently removing the background", () => {
+    expect(DEFAULT_GENERATOR_SETTINGS.backgroundMode).toBe("white-beads");
+  });
+});

@@ -1,15 +1,24 @@
 import type { GeneratorSettings } from "../../types/settings";
 import type { ValidationResult } from "./validateImageFile";
 
-export const MAX_PATTERN_WIDTH = 150;
-export const MAX_PATTERN_HEIGHT = 150;
-export const MAX_PATTERN_CELLS = 22500;
+export const MIN_PATTERN_SIZE = 10;
+export const MAX_PATTERN_WIDTH = 300;
+export const MAX_PATTERN_HEIGHT = 300;
+export const MAX_PATTERN_CELLS = 90000;
+export const MAX_CLEANUP_THRESHOLD = 999;
 
 export function validateSettings(settings: GeneratorSettings): ValidationResult {
   if (!isPositiveInteger(settings.width) || !isPositiveInteger(settings.height)) {
     return {
       ok: false,
       message: "宽度和高度必须是大于 0 的整数。"
+    };
+  }
+
+  if (settings.width < MIN_PATTERN_SIZE || settings.height < MIN_PATTERN_SIZE) {
+    return {
+      ok: false,
+      message: `宽度和高度不能小于 ${MIN_PATTERN_SIZE}。`
     };
   }
 
@@ -27,6 +36,27 @@ export function validateSettings(settings: GeneratorSettings): ValidationResult 
     };
   }
 
+  if (!isIntegerBetween(settings.colorMergeThreshold, 0, 100)) {
+    return {
+      ok: false,
+      message: "颜色合并阈值必须是 0 到 100 的整数。"
+    };
+  }
+
+  if (!isIntegerBetween(settings.smallColorMergeCount, 0, MAX_CLEANUP_THRESHOLD)) {
+    return {
+      ok: false,
+      message: "合并少量色号必须是非负整数。"
+    };
+  }
+
+  if (!isIntegerBetween(settings.isolatedCleanupCount, 0, MAX_CLEANUP_THRESHOLD)) {
+    return {
+      ok: false,
+      message: "清理孤立区域必须是非负整数。"
+    };
+  }
+
   if (!isPositiveInteger(settings.boardWidth) || !isPositiveInteger(settings.boardHeight)) {
     return {
       ok: false,
@@ -39,4 +69,8 @@ export function validateSettings(settings: GeneratorSettings): ValidationResult 
 
 function isPositiveInteger(value: number): boolean {
   return Number.isInteger(value) && value > 0;
+}
+
+function isIntegerBetween(value: number, min: number, max: number): boolean {
+  return Number.isInteger(value) && value >= min && value <= max;
 }

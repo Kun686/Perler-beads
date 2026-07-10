@@ -1,4 +1,5 @@
 import type { BeadColor, RgbColor } from "../../types/bead";
+export { findNearestPerceptualColor } from "../color/lab";
 
 export function colorDistance(a: RgbColor, b: RgbColor): number {
   const red = a.r - b.r;
