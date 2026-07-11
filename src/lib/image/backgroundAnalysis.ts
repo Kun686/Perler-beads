@@ -288,21 +288,12 @@ function findDominantBorderCluster(
 ): BorderModel {
   const components: BorderModel[] = [];
   const borderIndexes = new Map<number, number>();
-  const labBinIndexes = new Map<string, number[]>();
   const visited = Array.from({ length: border.length }, () => false);
   const width = cells[0].length;
 
   for (let index = 0; index < border.length; index += 1) {
     const coordinate = border[index];
     borderIndexes.set(coordinate.y * width + coordinate.x, index);
-    const binKey = labBinKey(labs[coordinate.y][coordinate.x]);
-    const matchingIndexes = labBinIndexes.get(binKey);
-
-    if (matchingIndexes) {
-      matchingIndexes.push(index);
-    } else {
-      labBinIndexes.set(binKey, [index]);
-    }
   }
 
   for (let startIndex = 0; startIndex < border.length; startIndex += 1) {
@@ -342,20 +333,6 @@ function findDominantBorderCluster(
       cluster.b += lab.b;
       support.add(coordinateKey);
 
-      const binKey = labBinKey(lab);
-      const matchingIndexes = labBinIndexes.get(binKey);
-
-      if (matchingIndexes) {
-        labBinIndexes.delete(binKey);
-
-        for (const matchingIndex of matchingIndexes) {
-          if (!visited[matchingIndex]) {
-            visited[matchingIndex] = true;
-            queue.push(matchingIndex);
-          }
-        }
-      }
-
       for (const neighbor of orthogonalNeighbors(
         coordinate.x,
         coordinate.y,
@@ -389,12 +366,6 @@ function findDominantBorderCluster(
   }
 
   return dominant;
-}
-
-function labBinKey(lab: LabColor): string {
-  return `${Math.round(lab.l / 8)},${Math.round(lab.a / 10)},${Math.round(
-    lab.b / 10
-  )}`;
 }
 
 function isWiderCluster(candidate: BorderCluster, current: BorderCluster): boolean {

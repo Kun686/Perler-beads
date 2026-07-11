@@ -72,3 +72,28 @@ This remains a deterministic color-and-connectivity heuristic, not semantic
 segmentation. A subject that is locally indistinguishable from the selected border
 component can still require preserving the original background or manual cleanup;
 the low-confidence fallback limits damage but cannot infer scene meaning.
+
+## Review Fix Evidence
+
+Review finding: component construction globally enqueued every matching Lab-bin
+border coordinate, allowing disconnected regions to share side breadth and
+confidence.
+
+RED: after adding `keeps disconnected border regions in the same Lab bin separate`,
+`npm.cmd test -- src/tests/backgroundAnalysis.test.ts` failed exactly as expected:
+the disconnected fixture returned confidence `0.4` instead of the spatial
+component confidence `0.25`.
+
+Fix: removed global Lab-bin expansion. Border component membership now reaches a
+sample only through an orthogonally adjacent border path whose Lab distance is at
+most the local link threshold. The existing side-breadth fixture now uses two
+genuinely connected competing components. The warning source, rendered test, and
+source test retain the required no-final-period string.
+
+Focused verification command and output:
+
+```text
+npm.cmd test -- src/tests/backgroundAnalysis.test.ts src/tests/backgroundSettings.test.tsx src/tests/smoke.test.ts
+Test Files  3 passed (3)
+Tests       44 passed (44)
+```

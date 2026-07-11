@@ -178,25 +178,64 @@ function localBoundaryGrid(
   return grid;
 }
 
-function competingBorderClusterGrid(): BackgroundCellFeature[][] {
-  const supported = { r: 220, g: 234, b: 241 };
-  const firstTie = gray(120);
-  const grid = featureGrid(4, 4, feature(supported));
+function connectedCompetingBorderClusterGrid(): BackgroundCellFeature[][] {
+  const preferred = { r: 220, g: 234, b: 241 };
+  const grid = featureGrid(7, 7, feature(gray(200)));
+  let borderIndex = 0;
 
-  grid[0][0] = feature(gray(0));
-  grid[0][1] = feature(firstTie);
-  grid[0][2] = feature(firstTie);
-  grid[0][3] = whiteFeature();
-  grid[1][0] = feature({ r: 255, g: 0, b: 0 });
-  grid[1][3] = feature(supported);
-  grid[2][0] = feature(supported);
-  grid[2][3] = feature({ r: 0, g: 255, b: 0 });
-  grid[3][0] = feature({ r: 0, g: 0, b: 255 });
-  grid[3][1] = feature({ r: 255, g: 255, b: 0 });
-  grid[3][2] = feature({ r: 0, g: 255, b: 255 });
-  grid[3][3] = feature({ r: 255, g: 0, b: 255 });
+  for (let y = 0; y < 7; y += 1) {
+    for (let x = 0; x < 7; x += 1) {
+      if (x === 0 || y === 0 || x === 6 || y === 6) {
+        grid[y][x] = feature(distinctBorderRgb(borderIndex), {
+          outlineCoverage: 1
+        });
+        borderIndex += 1;
+      }
+    }
+  }
+
+  grid[0][0] = feature(preferred);
+  grid[0][1] = feature(preferred);
+  grid[1][1] = feature(preferred);
+
+  for (let x = 1; x < 6; x += 1) {
+    grid[6][x] = feature(gray(120));
+  }
 
   return grid;
+}
+
+function disconnectedSameBinBorderGrid(): BackgroundCellFeature[][] {
+  const grid = featureGrid(5, 5, feature(gray(200)));
+  let borderIndex = 0;
+
+  for (let y = 0; y < 5; y += 1) {
+    for (let x = 0; x < 5; x += 1) {
+      if (x === 0 || y === 0 || x === 4 || y === 4) {
+        grid[y][x] = feature(distinctBorderRgb(borderIndex), {
+          outlineCoverage: 1
+        });
+        borderIndex += 1;
+      }
+    }
+  }
+
+  for (const x of [0, 1, 2]) {
+    grid[0][x] = feature(gray(200));
+  }
+  grid[4][4] = feature(gray(200), { saturatedCoverage: 0.35 });
+
+  return grid;
+}
+
+function distinctBorderRgb(index: number): RgbColor {
+  const channelValues = [0, 128, 255];
+
+  return {
+    r: channelValues[index % 3],
+    g: channelValues[Math.floor(index / 3) % 3],
+    b: channelValues[Math.floor(index / 9) % 3]
+  };
 }
 
 function smoothThreeSideBackgroundGrid(): BackgroundCellFeature[][] {
@@ -216,7 +255,7 @@ function smoothThreeSideBackgroundGrid(): BackgroundCellFeature[][] {
 }
 
 function lowConfidenceFallbackGrid(): BackgroundCellFeature[][] {
-  const grid = competingBorderClusterGrid();
+  const grid = connectedCompetingBorderClusterGrid();
 
   for (let y = 1; y <= 2; y += 1) {
     for (let x = 1; x <= 2; x += 1) {
@@ -485,16 +524,24 @@ describe("background analysis", () => {
     expect(result.confidence).toBeLessThanOrEqual(1);
   });
 
-  test("uses distinct-side support to break a border-cluster tie deterministically", () => {
-    const grid = competingBorderClusterGrid();
+  test("uses connected distinct-side support to beat a larger one-side component", () => {
+    const grid = connectedCompetingBorderClusterGrid();
     const first = analyzeBackground(grid, "balanced");
     const second = analyzeBackground(grid, "balanced");
 
     expect(first.detectedColor).toEqual({ r: 220, g: 234, b: 241 });
     expect(first.mask[1][1]).toBe(true);
-    expect(first.mask[0][1]).toBe(false);
-    expect(first.confidence).toBe(0.25);
+    expect(first.mask[6][3]).toBe(false);
+    expect(first.confidence).toBeCloseTo(4 / 28);
     expect(first).toEqual(second);
+  });
+
+  test("keeps disconnected border regions in the same Lab bin separate", () => {
+    const result = analyzeBackground(disconnectedSameBinBorderGrid(), "balanced");
+
+    expect(result.detectedColor).toEqual(gray(200));
+    expect(result.confidence).toBe(0.25);
+    expect(result.mask[4][4]).toBe(false);
   });
 
   test("prefers a smooth three-side background over a uniform one-edge neutral subject", () => {
