@@ -14,6 +14,7 @@ import {
   paintPatternCell,
   replacePatternColor
 } from "../lib/beads/editPattern";
+import { findNearestPerceptualColor } from "../lib/color/lab";
 import { generatePatternFromSamples } from "../lib/beads/generatePattern";
 import { getPaletteById } from "../lib/beads/paletteRegistry";
 import { processImageToSamples } from "../lib/image/resizeImageToGrid";
@@ -27,6 +28,7 @@ import {
   type PatternHistoryState
 } from "../lib/history/patternHistory";
 import { validateSettings } from "../lib/validation/validateSettings";
+import type { RgbColor } from "../types/bead";
 import type { BeadPattern } from "../types/pattern";
 import type { BackgroundAnalysis } from "../types/processing";
 import type { GeneratorSettings } from "../types/settings";
@@ -48,6 +50,17 @@ export default function App() {
 
   const activePalette = useMemo(() => getPaletteById(settings.paletteId), [settings.paletteId]);
   const settingsValidation = useMemo(() => validateSettings(settings), [settings]);
+  const mappedBackgroundColor = useMemo(() => {
+    if (settings.backgroundMode !== "color") {
+      return null;
+    }
+
+    const backgroundColor = parseHexColor(settings.backgroundColor);
+
+    return backgroundColor
+      ? findNearestPerceptualColor(backgroundColor, activePalette.colors)
+      : null;
+  }, [activePalette.colors, settings.backgroundColor, settings.backgroundMode]);
   const sourceAspectRatio = useMemo(() => {
     if (!imageElement) {
       return null;
@@ -258,6 +271,8 @@ export default function App() {
             settings={settings}
             isGenerating={isGenerating}
             sourceAspectRatio={sourceAspectRatio}
+            backgroundAnalysis={backgroundAnalysis}
+            mappedBackgroundColor={mappedBackgroundColor}
             onChange={handleSettingsChange}
           />
         </section>
@@ -310,4 +325,20 @@ export default function App() {
       <footer className="app-footer">图纸与材料清单均在当前浏览器生成。</footer>
     </div>
   );
+}
+
+function parseHexColor(value: string): RgbColor | null {
+  const match = /^#([0-9a-fA-F]{6})$/.exec(value);
+
+  if (!match) {
+    return null;
+  }
+
+  const hex = match[1];
+
+  return {
+    r: Number.parseInt(hex.slice(0, 2), 16),
+    g: Number.parseInt(hex.slice(2, 4), 16),
+    b: Number.parseInt(hex.slice(4, 6), 16)
+  };
 }

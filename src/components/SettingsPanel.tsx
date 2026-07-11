@@ -1,3 +1,4 @@
+import { BackgroundSettings } from "./BackgroundSettings";
 import { getMaxColorsForDetail } from "../lib/settings/generatorPresets";
 import {
   MAX_PATTERN_HEIGHT,
@@ -5,8 +6,9 @@ import {
   MIN_PATTERN_SIZE,
   validateSettings
 } from "../lib/validation/validateSettings";
+import type { BeadColor } from "../types/bead";
+import type { BackgroundAnalysis } from "../types/processing";
 import type {
-  BackgroundMode,
   ColorDetail,
   GeneratorSettings,
   ImageMode
@@ -16,6 +18,8 @@ type SettingsPanelProps = {
   settings: GeneratorSettings;
   isGenerating: boolean;
   sourceAspectRatio: number | null;
+  backgroundAnalysis: BackgroundAnalysis | null;
+  mappedBackgroundColor: BeadColor | null;
   onChange: (settings: GeneratorSettings) => void;
 };
 
@@ -32,16 +36,12 @@ const colorDetails: Array<{ value: ColorDetail; label: string; note: string }> =
   { value: "rich", label: "丰富", note: "最多 32 色" }
 ];
 
-const backgroundModes: Array<{ value: BackgroundMode; label: string }> = [
-  { value: "white-beads", label: "白色豆" },
-  { value: "empty", label: "留空" },
-  { value: "color", label: "自定义色" }
-];
-
 export function SettingsPanel({
   settings,
   isGenerating,
   sourceAspectRatio,
+  backgroundAnalysis,
+  mappedBackgroundColor,
   onChange
 }: SettingsPanelProps) {
   const validation = validateSettings(settings);
@@ -77,11 +77,12 @@ export function SettingsPanel({
     });
   }
 
-  function updateBackgroundMode(backgroundMode: BackgroundMode) {
-    update({
-      backgroundMode,
-      backgroundColor: backgroundMode === "white-beads" ? "#ffffff" : settings.backgroundColor
-    });
+  function updateBackground(partial: {
+    backgroundMode?: GeneratorSettings["backgroundMode"];
+    backgroundTolerance?: GeneratorSettings["backgroundTolerance"];
+    backgroundColor?: string;
+  }) {
+    update(partial);
   }
 
   return (
@@ -202,32 +203,14 @@ export function SettingsPanel({
         </div>
       </section>
 
-      <section className="control-group" aria-labelledby="background-title">
-        <h3 id="background-title">背景处理</h3>
-        <div className="segmented-control background-control">
-          {backgroundModes.map((mode) => (
-            <button
-              key={mode.value}
-              type="button"
-              className={settings.backgroundMode === mode.value ? "selected" : ""}
-              aria-pressed={settings.backgroundMode === mode.value}
-              onClick={() => updateBackgroundMode(mode.value)}
-            >
-              {mode.label}
-            </button>
-          ))}
-        </div>
-        {settings.backgroundMode === "color" ? (
-          <label className="color-field">
-            背景豆颜色
-            <input
-              type="color"
-              value={settings.backgroundColor}
-              onChange={(event) => update({ backgroundColor: event.target.value })}
-            />
-          </label>
-        ) : null}
-      </section>
+      <BackgroundSettings
+        mode={settings.backgroundMode}
+        tolerance={settings.backgroundTolerance}
+        color={settings.backgroundColor}
+        analysis={backgroundAnalysis}
+        mappedColor={mappedBackgroundColor}
+        onChange={updateBackground}
+      />
 
       <details className="advanced-settings">
         <summary>高级设置</summary>
