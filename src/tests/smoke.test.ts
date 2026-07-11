@@ -1,8 +1,15 @@
 /// <reference types="vite/client" />
+import appSource from "../app/App.tsx?raw";
 import backgroundSource from "../components/BackgroundSettings.tsx?raw";
 import settingsPanelSource from "../components/SettingsPanel.tsx?raw";
 import { describe, expect, test } from "vitest";
 import packageJson from "../../package.json";
+
+const nodeFsSpecifier = "node:fs";
+const { readFileSync } = await import(/* @vite-ignore */ nodeFsSpecifier) as {
+  readFileSync: (path: URL, encoding: "utf8") => string;
+};
+const appCssSource = readFileSync(new URL("../app/App.css", import.meta.url), "utf8");
 
 describe("project setup", () => {
   test("runs vitest", () => {
@@ -46,15 +53,67 @@ describe("project setup", () => {
   });
 
   test("keeps settings in the approved workbench workflow", () => {
-    const imageMode = settingsPanelSource.indexOf('id="mode-title"');
-    const background = settingsPanelSource.indexOf("<BackgroundSettings");
-    const size = settingsPanelSource.indexOf('id="size-title"');
-    const colorDetail = settingsPanelSource.indexOf('id="detail-title"');
-    const advanced = settingsPanelSource.indexOf('<details className="advanced-settings">');
+    expectUniqueOrder(appSource, ["<ImageUploader", "<SettingsPanel"]);
+    expectUniqueOrder(settingsPanelSource, [
+      'id="mode-title"',
+      "<BackgroundSettings",
+      'id="size-title"',
+      'id="detail-title"',
+      '<details className="advanced-settings">'
+    ]);
 
-    expect([imageMode, background, size, colorDetail, advanced]).toEqual(
-      [...[imageMode, background, size, colorDetail, advanced]].sort((a, b) => a - b)
-    );
+    const advancedStart = settingsPanelSource.indexOf('<details className="advanced-settings">');
+    const advancedBody = settingsPanelSource.indexOf('<div className="advanced-settings-body">');
+    const advancedEnd = settingsPanelSource.indexOf("</details>", advancedBody);
+    const advancedSections = ['id="crop-title"', 'id="cleanup-title"', 'id="display-title"'];
+
+    expect(countOccurrences(settingsPanelSource, '<details className="advanced-settings">')).toBe(1);
+    expect(advancedStart).toBeLessThan(advancedBody);
+    expect(advancedBody).toBeLessThan(advancedEnd);
+    for (const marker of advancedSections) {
+      expect(countOccurrences(settingsPanelSource, marker)).toBe(1);
+      const markerIndex = settingsPanelSource.indexOf(marker);
+      expect(markerIndex).toBeGreaterThan(advancedBody);
+      expect(markerIndex).toBeLessThan(advancedEnd);
+    }
+
     expect(settingsPanelSource).not.toContain("参数修改会自动更新图纸");
   });
+
+  test("keeps oversized canvases reachable and preview content page-scrollable", () => {
+    expect(appCssSource).toContain(".canvas-scroll");
+    const canvasScrollRule = getCssRule(appCssSource, ".canvas-scroll");
+    const patternCanvasRule = getCssRule(appCssSource, ".pattern-canvas");
+    const previewPanelRule = getCssRule(appCssSource, ".preview-panel");
+
+    expect(canvasScrollRule).not.toContain("align-items: center");
+    expect(canvasScrollRule).not.toContain("justify-content: center");
+    expect(patternCanvasRule).toContain("margin: auto");
+    expect(previewPanelRule).not.toMatch(/\bheight\s*:/);
+    expect(previewPanelRule).not.toContain("overflow: hidden");
+  });
 });
+
+function expectUniqueOrder(source: string, markers: string[]) {
+  const positions = markers.map((marker) => {
+    expect(countOccurrences(source, marker), `marker ${marker}`).toBe(1);
+    return source.indexOf(marker);
+  });
+
+  expect(positions.every((position) => position >= 0)).toBe(true);
+  for (let index = 1; index < positions.length; index += 1) {
+    expect(positions[index], `marker ${markers[index]}`).toBeGreaterThan(positions[index - 1]);
+  }
+}
+
+function countOccurrences(source: string, marker: string): number {
+  return source.split(marker).length - 1;
+}
+
+function getCssRule(source: string, selector: string): string {
+  const start = source.indexOf(`${selector} {`);
+  expect(start, `CSS rule ${selector}`).toBeGreaterThanOrEqual(0);
+  const end = source.indexOf("}", start);
+  expect(end, `CSS rule ${selector} closing brace`).toBeGreaterThan(start);
+  return source.slice(start, end + 1);
+}

@@ -131,9 +131,7 @@ input:disabled {
 }
 
 .preview-panel {
-  height: calc(100vh - 92px);
   padding: 16px;
-  overflow: hidden;
 }
 
 .stats-panel {
@@ -797,14 +795,13 @@ input:disabled {
   min-height: 0;
   overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 14px;
   scrollbar-width: thin;
 }
 
 .pattern-canvas {
   display: block;
+  margin: auto;
   max-width: none;
   flex: 0 0 auto;
   background: #ffffff;
