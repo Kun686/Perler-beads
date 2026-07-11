@@ -139,7 +139,8 @@ function props(previewUrl: string | null) {
     settings: DEFAULT_GENERATOR_SETTINGS, activeTool: "paint" as const,
     brushColor: null, visibleColorId: null, canUndo: false, canRedo: false, canReset: false,
     onToolChange: vi.fn(), onMirror: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(),
-    onReset: vi.fn(), onCellAction: vi.fn(), onStrokeEnd: vi.fn()
+    onReset: vi.fn(), onCellAction: vi.fn(), onStrokeEnd: vi.fn(),
+    allocateStrokeGroupId: vi.fn(() => 1)
   };
 }
 

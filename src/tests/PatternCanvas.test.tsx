@@ -1,10 +1,17 @@
-import { act } from "react";
+import { StrictMode, act } from "react";
 import TestRenderer from "react-test-renderer";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { PatternCanvas } from "../components/PatternCanvas";
 import { renderPatternToCanvas } from "../lib/export/renderPatternCanvas";
 import type { BeadPattern } from "../types/pattern";
 import type { PatternTool } from "../types/tools";
+import { paintPatternCells } from "../lib/beads/editPattern";
+import {
+  applyPatternEdit,
+  createPatternHistory,
+  finishPatternEditGroup,
+  undoPatternEdit
+} from "../lib/history/patternHistory";
 
 vi.mock("../lib/export/renderPatternCanvas", () => ({ renderPatternToCanvas: vi.fn() }));
 
@@ -120,13 +127,89 @@ describe("PatternCanvas pointer strokes", () => {
       expect.objectContaining({ cellSize: 11 })
     );
   });
+
+  test("finishes an active group with the latest callback only on teardown", async () => {
+    const firstEnd = vi.fn();
+    const latestEnd = vi.fn();
+    const allocateStrokeGroupId = vi.fn(() => 73);
+    const onCellAction = vi.fn();
+    const { renderer, canvasNode, updateCallbacks } = await renderCanvas(
+      "paint",
+      onCellAction,
+      pattern(),
+      firstEnd,
+      allocateStrokeGroupId,
+      true
+    );
+    const canvas = renderer.root.findByType("canvas");
+
+    await act(async () => canvas.props.onPointerDown(pointer(canvasNode, 0, 0)));
+    await act(async () => updateCallbacks(latestEnd));
+
+    expect(firstEnd).not.toHaveBeenCalled();
+    expect(latestEnd).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+
+    expect(firstEnd).not.toHaveBeenCalled();
+    expect(latestEnd).toHaveBeenCalledOnce();
+    expect(latestEnd).toHaveBeenCalledWith(73);
+  });
+
+  test("keeps remounted strokes in separate groups and separate undo boundaries", async () => {
+    let nextGroupId = 1;
+    const allocateStrokeGroupId = () => nextGroupId++;
+    let history = createPatternHistory(editablePattern());
+    const groupIds: number[] = [];
+    const onCellAction = (
+      cells: ReadonlyArray<{ x: number; y: number }>,
+      _tool: PatternTool,
+      groupId: number | null
+    ) => {
+      expect(groupId).not.toBeNull();
+      groupIds.push(groupId as number);
+      history = applyPatternEdit(
+        history,
+        paintPatternCells(history.present, cells, blue),
+        groupId
+      );
+    };
+    const onStrokeEnd = (groupId: number) => {
+      history = finishPatternEditGroup(history, groupId);
+    };
+
+    const first = await renderCanvas(
+      "paint", vi.fn(onCellAction), history.present, vi.fn(onStrokeEnd), allocateStrokeGroupId
+    );
+    await act(async () => first.renderer.root.findByType("canvas").props.onPointerDown(
+      pointer(first.canvasNode, 0, 0)
+    ));
+    await act(async () => first.renderer.unmount());
+    const afterFirstStroke = history.present;
+
+    const second = await renderCanvas(
+      "paint", vi.fn(onCellAction), history.present, vi.fn(onStrokeEnd), allocateStrokeGroupId
+    );
+    const secondCanvas = second.renderer.root.findByType("canvas");
+    await act(async () => {
+      secondCanvas.props.onPointerDown(pointer(second.canvasNode, 4, 0));
+      secondCanvas.props.onPointerUp(pointer(second.canvasNode, 4, 0));
+    });
+
+    expect(groupIds).toEqual([1, 2]);
+    const undoSecond = undoPatternEdit(history);
+    const undoFirst = undoPatternEdit(undoSecond);
+    expect(undoSecond.present).toBe(afterFirstStroke);
+    expect(undoFirst.present.totalBeads).toBe(0);
+  });
 });
 
 async function renderCanvas(
   tool: PatternTool,
   onCellAction: ReturnType<typeof vi.fn>,
   nextPattern = pattern(),
-  onStrokeEnd = vi.fn()
+  onStrokeEnd = vi.fn(),
+  allocateStrokeGroupId = createGroupAllocator(),
+  strictMode = false
 ) {
   const canvasNode = {
     getContext: vi.fn(),
@@ -135,8 +218,11 @@ async function renderCanvas(
   };
   let renderer!: TestRenderer.ReactTestRenderer;
   await act(async () => {
+    const element = canvasElement(
+      tool, nextPattern, onCellAction, onStrokeEnd, allocateStrokeGroupId
+    );
     renderer = TestRenderer.create(
-      canvasElement(tool, nextPattern, onCellAction, onStrokeEnd),
+      strictMode ? <StrictMode>{element}</StrictMode> : element,
       { createNodeMock: () => canvasNode }
     );
   });
@@ -144,7 +230,15 @@ async function renderCanvas(
     renderer,
     canvasNode,
     updateTool(nextTool: PatternTool) {
-      renderer.update(canvasElement(nextTool, nextPattern, onCellAction, onStrokeEnd));
+      renderer.update(canvasElement(
+        nextTool, nextPattern, onCellAction, onStrokeEnd, allocateStrokeGroupId
+      ));
+    },
+    updateCallbacks(nextOnStrokeEnd: ReturnType<typeof vi.fn>) {
+      const element = canvasElement(
+        tool, nextPattern, onCellAction, nextOnStrokeEnd, allocateStrokeGroupId
+      );
+      renderer.update(strictMode ? <StrictMode>{element}</StrictMode> : element);
     }
   };
 }
@@ -153,7 +247,8 @@ function canvasElement(
   tool: PatternTool,
   nextPattern: BeadPattern,
   onCellAction: ReturnType<typeof vi.fn>,
-  onStrokeEnd: ReturnType<typeof vi.fn>
+  onStrokeEnd: ReturnType<typeof vi.fn>,
+  allocateStrokeGroupId: () => number
 ) {
   return <PatternCanvas
     pattern={nextPattern}
@@ -165,7 +260,13 @@ function canvasElement(
     activeTool={tool}
     onCellAction={onCellAction}
     onStrokeEnd={onStrokeEnd}
+    allocateStrokeGroupId={allocateStrokeGroupId}
   />;
+}
+
+function createGroupAllocator() {
+  let nextGroupId = 1;
+  return () => nextGroupId++;
 }
 
 function pointer(currentTarget: object, x: number, y: number, pointerId = 7) {
@@ -183,6 +284,27 @@ function pattern(width = 5, height = 5): BeadPattern {
     width, height, cells: [], palette: [], colorCounts: {},
     canvasCells: width * height, emptyCells: 0, totalBeads: 0,
     board: { width: 5, height: 5, columns: 1, rows: 1, total: 1 }
+  };
+}
+
+const blue = {
+  id: "blue", code: "B1", name: "Blue", hex: "#0000FF", rgb: { r: 0, g: 0, b: 255 }
+};
+
+function editablePattern(): BeadPattern {
+  return {
+    width: 2,
+    height: 1,
+    cells: [[
+      { x: 0, y: 0, colorId: "__empty__", code: "", hex: "#FFFFFF", isEmpty: true },
+      { x: 1, y: 0, colorId: "__empty__", code: "", hex: "#FFFFFF", isEmpty: true }
+    ]],
+    palette: [],
+    colorCounts: {},
+    canvasCells: 2,
+    emptyCells: 2,
+    totalBeads: 0,
+    board: { width: 2, height: 1, columns: 1, rows: 1, total: 1 }
   };
 }
 

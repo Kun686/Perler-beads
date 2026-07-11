@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ShieldCheck } from "lucide-react";
 import { ColorStatsTable } from "../components/ColorStatsTable";
@@ -68,6 +68,7 @@ export default function App() {
   const [selectedColorId, setSelectedColorId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<PatternTool>("paint");
   const [brushColorId, setBrushColorId] = useState<string | null>(null);
+  const nextStrokeGroupIdRef = useRef(1);
   const pattern = patternHistory?.present ?? null;
 
   const activePalette = useMemo(() => getPaletteById(settings.paletteId), [settings.paletteId]);
@@ -281,6 +282,10 @@ export default function App() {
     setPatternHistory((state) => state ? finishPatternEditGroup(state, groupId) : state);
   }
 
+  function allocateStrokeGroupId(): number {
+    return nextStrokeGroupIdRef.current++;
+  }
+
   function handleMirror() {
     applyEdit(mirrorPatternHorizontally);
   }
@@ -364,6 +369,7 @@ export default function App() {
             onReset={() => setPatternHistory((state) => (state ? resetPatternEdits(state) : state))}
             onCellAction={handleCellAction}
             onStrokeEnd={handleStrokeEnd}
+            allocateStrokeGroupId={allocateStrokeGroupId}
           />
         </section>
 

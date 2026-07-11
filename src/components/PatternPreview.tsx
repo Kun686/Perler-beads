@@ -39,6 +39,7 @@ type PatternPreviewProps = {
     groupId: number | null
   ) => void;
   onStrokeEnd: (groupId: number) => void;
+  allocateStrokeGroupId: () => number;
 };
 
 const tools = [
@@ -111,7 +112,8 @@ export function PatternPreview({
   onRedo,
   onReset,
   onCellAction,
-  onStrokeEnd
+  onStrokeEnd,
+  allocateStrokeGroupId
 }: PatternPreviewProps) {
   const [view, setView] = useState<PreviewView>("overview");
   const [zoom, setZoom] = useState(100);
@@ -255,6 +257,7 @@ export function PatternPreview({
               activeTool={activeTool}
               onCellAction={onCellAction}
               onStrokeEnd={onStrokeEnd}
+              allocateStrokeGroupId={allocateStrokeGroupId}
             />
           </div>
         )}

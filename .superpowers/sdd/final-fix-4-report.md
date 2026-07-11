@@ -206,3 +206,52 @@ Exit 0 with `failures: []`. In the updated `final-qa-results.json`, the 300x300 
 - Batch tests resist regressions back to whole-matrix row rebuilding by asserting untouched row and cell identity, exact counts, duplicate suppression, live updates, and one-entry undo.
 - Real-browser metrics verify the three-character fit instead of relying only on a synthetic invocation assertion.
 - The 300x300 product limit and both canvas budgets are unchanged. No background, upload, palette, generation, dependency, or unrelated CSS behavior was modified.
+
+## Re-review follow-up: remount groups and palette invariants
+
+### RED evidence
+
+At clean base `e221c81a79ae9181b78286b1892ec8308322bbce`, tests were added before production edits and this command was run:
+
+```text
+npm.cmd test -- src/tests/PatternCanvas.test.tsx src/tests/editPattern.test.ts
+```
+
+Exit 1: 1 test file failed and 1 passed; 2 tests failed and 15 passed. The teardown test observed zero completion calls after unmount, and the genuine remount test observed colliding group IDs `[1, 1]` instead of `[1, 2]`. Both new palette invariant tests passed against the existing batch implementation, confirming the Minor finding was a coverage gap rather than a production defect.
+
+### Implementation and covering evidence
+
+- Stroke group allocation moved from mount-local `PatternCanvas` state to a monotonic App-lifetime allocator and is passed through `PatternPreview`.
+- `PatternCanvas` teardown clears active pointer/cell refs and finishes an active group through a ref containing the latest callback. The mount-only cleanup is a no-op during ordinary rerenders and StrictMode's empty setup/cleanup replay.
+- The remount integration test begins a real batch/history stroke, unmounts before pointer completion, remounts with the same external allocator, completes a second stroke, observes group IDs `[1, 2]`, and proves two successive undo boundaries.
+- Batch invariant tests paint an empty cell using a color absent from the palette and erase the final occurrence of a color. Each test jointly asserts palette IDs, `colorCounts`, `totalBeads`, and `emptyCells`.
+
+```text
+npm.cmd test -- src/tests/PatternCanvas.test.tsx src/tests/editPattern.test.ts src/tests/PatternPreview.test.tsx src/tests/appStateSafety.test.ts
+```
+
+Exit 0: 4 test files passed, 27 tests passed.
+
+```text
+npm.cmd test -- --run
+```
+
+Exit 0: 31 test files passed, 237 tests passed.
+
+```text
+npm.cmd run typecheck
+```
+
+Exit 0: application and Node TypeScript configurations passed without diagnostics.
+
+```text
+npm.cmd run build
+```
+
+Exit 0: TypeScript and Vite production build passed; 1,821 modules transformed.
+
+```text
+git diff --check
+```
+
+Exit 0: no whitespace errors; only the repository's LF-to-CRLF checkout warnings were emitted.

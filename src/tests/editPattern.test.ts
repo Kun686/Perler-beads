@@ -168,4 +168,26 @@ describe("editPattern", () => {
     expect(next.totalBeads).toBe(2);
     expect(next.emptyCells).toBe(2);
   });
+
+  test("batch paint adds a color absent from the palette and updates all totals", () => {
+    const emptied = erasePatternCells(patternFromRows([[red]]), [{ x: 0, y: 0 }]);
+
+    const next = paintPatternCells(emptied, [{ x: 0, y: 0 }], blue);
+
+    expect(next.palette.map((color) => color.id)).toEqual(["blue"]);
+    expect(next.colorCounts).toEqual({ blue: 1 });
+    expect(next.totalBeads).toBe(1);
+    expect(next.emptyCells).toBe(0);
+  });
+
+  test("batch erase removes the final color occurrence and updates all totals", () => {
+    const pattern = patternFromRows([[red, blue]]);
+
+    const next = erasePatternCells(pattern, [{ x: 0, y: 0 }]);
+
+    expect(next.palette.map((color) => color.id)).toEqual(["blue"]);
+    expect(next.colorCounts).toEqual({ blue: 1 });
+    expect(next.totalBeads).toBe(1);
+    expect(next.emptyCells).toBe(1);
+  });
 });

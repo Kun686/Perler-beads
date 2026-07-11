@@ -23,6 +23,7 @@ type PatternCanvasProps = {
     groupId: number | null
   ) => void;
   onStrokeEnd: (groupId: number) => void;
+  allocateStrokeGroupId: () => number;
 };
 
 type ActivePointer = {
@@ -40,12 +41,14 @@ export function PatternCanvas({
   visibleColorId,
   activeTool,
   onCellAction,
-  onStrokeEnd
+  onStrokeEnd,
+  allocateStrokeGroupId
 }: PatternCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activePointerRef = useRef<ActivePointer | null>(null);
   const previousCellRef = useRef<GridPoint | null>(null);
-  const nextGroupIdRef = useRef(1);
+  const onStrokeEndRef = useRef(onStrokeEnd);
+  onStrokeEndRef.current = onStrokeEnd;
   const displayCellSize =
     mode === "overview"
       ? Math.max(4, Math.min(10, Math.floor(620 / Math.max(pattern.width, pattern.height))))
@@ -53,6 +56,19 @@ export function PatternCanvas({
         ? 24
         : 14;
   const renderCellSize = fitCanvasCellSize(pattern.width, pattern.height, displayCellSize);
+
+  useEffect(() => {
+    return () => {
+      const activePointer = activePointerRef.current;
+
+      activePointerRef.current = null;
+      previousCellRef.current = null;
+
+      if (activePointer && activePointer.groupId !== null) {
+        onStrokeEndRef.current(activePointer.groupId);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -117,7 +133,7 @@ export function PatternCanvas({
     previousCellRef.current = null;
 
     if (activePointer.groupId !== null) {
-      onStrokeEnd(activePointer.groupId);
+      onStrokeEndRef.current(activePointer.groupId);
     }
 
     if (releaseCapture && event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -158,7 +174,7 @@ export function PatternCanvas({
 
         event.preventDefault();
         const groupId = activeTool === "paint" || activeTool === "erase"
-          ? nextGroupIdRef.current++
+          ? allocateStrokeGroupId()
           : null;
         const activePointer = { pointerId: event.pointerId, tool: activeTool, groupId };
 
