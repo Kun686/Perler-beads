@@ -21,4 +21,10 @@ describe("generator presets", () => {
   test("uses white beads instead of silently removing the background", () => {
     expect(DEFAULT_GENERATOR_SETTINGS.backgroundMode).toBe("white-beads");
   });
+
+  test("uses the balanced unified background defaults", () => {
+    expect(DEFAULT_GENERATOR_SETTINGS.backgroundMode).toBe("white-beads");
+    expect(DEFAULT_GENERATOR_SETTINGS.backgroundTolerance).toBe("balanced");
+    expect("removeBackground" in DEFAULT_GENERATOR_SETTINGS).toBe(false);
+  });
 });

@@ -1,4 +1,4 @@
-import type { GeneratorSettings } from "../../types/settings";
+import type { BackgroundTolerance, GeneratorSettings } from "../../types/settings";
 import type { ValidationResult } from "./validateImageFile";
 
 export const MIN_PATTERN_SIZE = 10;
@@ -6,6 +6,12 @@ export const MAX_PATTERN_WIDTH = 300;
 export const MAX_PATTERN_HEIGHT = 300;
 export const MAX_PATTERN_CELLS = 90000;
 export const MAX_CLEANUP_THRESHOLD = 999;
+
+const BACKGROUND_TOLERANCES = new Set<BackgroundTolerance>([
+  "conservative",
+  "balanced",
+  "broad"
+]);
 
 export function validateSettings(settings: GeneratorSettings): ValidationResult {
   if (!isPositiveInteger(settings.width) || !isPositiveInteger(settings.height)) {
@@ -33,6 +39,13 @@ export function validateSettings(settings: GeneratorSettings): ValidationResult 
     return {
       ok: false,
       message: "当前尺寸过大，可能导致浏览器卡顿。请降低宽高或分批生成。"
+    };
+  }
+
+  if (!BACKGROUND_TOLERANCES.has(settings.backgroundTolerance)) {
+    return {
+      ok: false,
+      message: "鑳屾櫙璇嗗埆鑼冨洿鏃犳晥銆俙"
     };
   }
 

@@ -80,7 +80,6 @@ export function SettingsPanel({
   function updateBackgroundMode(backgroundMode: BackgroundMode) {
     update({
       backgroundMode,
-      removeBackground: backgroundMode === "empty",
       backgroundColor: backgroundMode === "white-beads" ? "#ffffff" : settings.backgroundColor
     });
   }
