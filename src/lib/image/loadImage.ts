@@ -67,7 +67,12 @@ function parseImageDimensions(bytes: Uint8Array): ImageDimensions | null {
 function parsePng(bytes: Uint8Array): ImageDimensions | null {
   const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-  if (bytes.length < 24 || !matches(bytes, 0, signature) || !matchesAscii(bytes, 12, "IHDR")) {
+  if (
+    bytes.length < 33 ||
+    !matches(bytes, 0, signature) ||
+    viewOf(bytes).getUint32(8) !== 13 ||
+    !matchesAscii(bytes, 12, "IHDR")
+  ) {
     return null;
   }
 
@@ -84,6 +89,10 @@ function parseJpeg(bytes: Uint8Array): ImageDimensions | null {
   let offset = 2;
 
   while (offset < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      return null;
+    }
+
     while (offset < bytes.length && bytes[offset] === 0xff) {
       offset += 1;
     }
@@ -93,7 +102,11 @@ function parseJpeg(bytes: Uint8Array): ImageDimensions | null {
     const marker = bytes[offset];
     offset += 1;
 
-    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+    if (marker === 0 || marker === 0xd8) {
+      return null;
+    }
+
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
       continue;
     }
 
@@ -107,7 +120,11 @@ function parseJpeg(bytes: Uint8Array): ImageDimensions | null {
     }
 
     if (isStartOfFrame(marker)) {
-      if (segmentLength < 7) return null;
+      if (segmentLength < 8) return null;
+      const componentCount = bytes[offset + 7];
+      if (componentCount === 0 || segmentLength !== 8 + 3 * componentCount) {
+        return null;
+      }
       return {
         height: view.getUint16(offset + 3),
         width: view.getUint16(offset + 5)
@@ -130,11 +147,15 @@ function parseWebp(bytes: Uint8Array): ImageDimensions | null {
   }
 
   const view = viewOf(bytes);
+  const riffEnd = view.getUint32(4, true) + 8;
+  if (riffEnd !== bytes.length) return null;
+
   const chunkLength = view.getUint32(16, true);
-  if (20 + chunkLength > bytes.length) return null;
+  const paddedChunkLength = chunkLength + (chunkLength & 1);
+  if (20 + paddedChunkLength > riffEnd) return null;
 
   if (matchesAscii(bytes, 12, "VP8X")) {
-    if (chunkLength < 10) return null;
+    if (chunkLength !== 10) return null;
     return {
       width: readUint24(bytes, 24) + 1,
       height: readUint24(bytes, 27) + 1
@@ -142,7 +163,13 @@ function parseWebp(bytes: Uint8Array): ImageDimensions | null {
   }
 
   if (matchesAscii(bytes, 12, "VP8 ")) {
-    if (chunkLength < 10 || !matches(bytes, 23, [0x9d, 0x01, 0x2a])) return null;
+    if (
+      chunkLength < 10 ||
+      (bytes[20] & 1) !== 0 ||
+      !matches(bytes, 23, [0x9d, 0x01, 0x2a])
+    ) {
+      return null;
+    }
     return {
       width: view.getUint16(26, true) & 0x3fff,
       height: view.getUint16(28, true) & 0x3fff
@@ -152,6 +179,7 @@ function parseWebp(bytes: Uint8Array): ImageDimensions | null {
   if (matchesAscii(bytes, 12, "VP8L")) {
     if (chunkLength < 5 || bytes[20] !== 0x2f) return null;
     const bits = view.getUint32(21, true);
+    if ((bits >>> 29) !== 0) return null;
     return {
       width: (bits & 0x3fff) + 1,
       height: ((bits >>> 14) & 0x3fff) + 1

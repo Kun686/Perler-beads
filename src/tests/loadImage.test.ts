@@ -57,6 +57,36 @@ describe("readImageDimensions", () => {
 });
 
 describe("loadImageFromFile", () => {
+  test.each([
+    ["PNG", png(4_000, 4_000), "image/png"],
+    ["JPEG", jpeg(4_000, 4_000), "image/jpeg"],
+    ["WebP VP8X", webpVp8x(4_000, 4_000), "image/webp"],
+    ["WebP VP8", webpVp8(4_000, 4_000), "image/webp"],
+    ["WebP VP8L", webpVp8l(4_000, 4_000), "image/webp"]
+  ])("loads boundary-sized %s at exactly 16,000,000 pixels", async (_label, bytes, type) => {
+    installSuccessfulDecode(4_000, 4_000);
+
+    await expect(loadImageFromFile(file(bytes, type))).resolves.toMatchObject({
+      previewUrl: "blob:preview"
+    });
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(globalThis.Image).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["PNG with a zero IHDR length", pngWithIhdrLength(20, 20, 0), "image/png"],
+    ["PNG truncated before the complete IHDR chunk", png(20, 20).slice(0, 32), "image/png"],
+    ["JPEG with an incomplete SOF component field", jpegWithShortSof(20, 20), "image/jpeg"],
+    ["JPEG with inconsistent SOF component records", jpegWithComponentMismatch(20, 20), "image/jpeg"],
+    ["JPEG with a missing marker prefix", jpegWithBareSofMarker(20, 20), "image/jpeg"],
+    ["WebP with a RIFF size past EOF", webpWithRiffSizePastEof(20, 20), "image/webp"],
+    ["WebP with a missing odd-chunk padding byte", webpVp8lMissingPadding(20, 20), "image/webp"],
+    ["WebP VP8 inter frame", webpVp8InterFrame(20, 20), "image/webp"],
+    ["WebP VP8L with a nonzero version", webpVp8lInvalidVersion(20, 20), "image/webp"]
+  ])("rejects malformed %s before browser decode", async (_label, bytes, type) => {
+    await expectRejectedBeforeDecode(bytes, type);
+  });
+
   test("retains the post-decode source pixel guard", async () => {
     const revokeObjectUrl = vi.fn();
     URL.createObjectURL = vi.fn(() => "blob:preview");
@@ -88,11 +118,17 @@ function file(bytes: Uint8Array, type: string): File {
 }
 
 function png(width: number, height: number): Uint8Array {
-  const bytes = new Uint8Array(24);
+  const bytes = new Uint8Array(33);
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   bytes.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
   new DataView(bytes.buffer).setUint32(16, width);
   new DataView(bytes.buffer).setUint32(20, height);
+  return bytes;
+}
+
+function pngWithIhdrLength(width: number, height: number, length: number): Uint8Array {
+  const bytes = png(width, height);
+  new DataView(bytes.buffer).setUint32(8, length);
   return bytes;
 }
 
@@ -101,6 +137,31 @@ function jpeg(width: number, height: number): Uint8Array {
     0xff, 0xd8,
     0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
     0xff, 0xc0, 0x00, 0x0b, 0x08,
+    (height >>> 8) & 0xff, height & 0xff,
+    (width >>> 8) & 0xff, width & 0xff,
+    0x01, 0x01, 0x11, 0x00
+  ]);
+}
+
+function jpegWithShortSof(width: number, height: number): Uint8Array {
+  return new Uint8Array([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x07, 0x08,
+    (height >>> 8) & 0xff, height & 0xff,
+    (width >>> 8) & 0xff, width & 0xff
+  ]);
+}
+
+function jpegWithComponentMismatch(width: number, height: number): Uint8Array {
+  const bytes = jpeg(width, height);
+  bytes[17] = 2;
+  return bytes;
+}
+
+function jpegWithBareSofMarker(width: number, height: number): Uint8Array {
+  return new Uint8Array([
+    0xff, 0xd8,
+    0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
+    0xc0, 0x00, 0x0b, 0x08,
     (height >>> 8) & 0xff, height & 0xff,
     (width >>> 8) & 0xff, width & 0xff,
     0x01, 0x01, 0x11, 0x00
@@ -122,6 +183,12 @@ function webpVp8(width: number, height: number): Uint8Array {
   return webpChunk("VP8 ", payload);
 }
 
+function webpVp8InterFrame(width: number, height: number): Uint8Array {
+  const bytes = webpVp8(width, height);
+  bytes[20] |= 1;
+  return bytes;
+}
+
 function webpVp8l(width: number, height: number): Uint8Array {
   const payload = new Uint8Array(5);
   payload[0] = 0x2f;
@@ -131,6 +198,24 @@ function webpVp8l(width: number, height: number): Uint8Array {
     true
   );
   return webpChunk("VP8L", payload);
+}
+
+function webpVp8lInvalidVersion(width: number, height: number): Uint8Array {
+  const bytes = webpVp8l(width, height);
+  bytes[24] |= 0x20;
+  return bytes;
+}
+
+function webpVp8lMissingPadding(width: number, height: number): Uint8Array {
+  const bytes = webpVp8l(width, height).slice(0, -1);
+  new DataView(bytes.buffer).setUint32(4, bytes.length - 8, true);
+  return bytes;
+}
+
+function webpWithRiffSizePastEof(width: number, height: number): Uint8Array {
+  const bytes = webpVp8x(width, height);
+  new DataView(bytes.buffer).setUint32(4, bytes.length + 1_000, true);
+  return bytes;
 }
 
 function webpChunk(kind: string, payload: Uint8Array): Uint8Array {
@@ -155,4 +240,44 @@ function writeAscii(bytes: Uint8Array, offset: number, value: string): void {
   for (let index = 0; index < value.length; index += 1) {
     bytes[offset + index] = value.charCodeAt(index);
   }
+}
+
+async function expectRejectedBeforeDecode(bytes: Uint8Array, type: string): Promise<void> {
+  const createObjectUrl = vi.fn(() => "blob:preview");
+  const ImageMock = vi.fn(() => {
+    throw new Error("browser decode was touched");
+  });
+  URL.createObjectURL = createObjectUrl;
+  globalThis.Image = ImageMock as unknown as typeof Image;
+
+  await expect(loadImageFromFile(file(bytes, type))).rejects.toThrow(
+    "Image header is malformed or unsupported."
+  );
+  expect(createObjectUrl).not.toHaveBeenCalled();
+  expect(ImageMock).not.toHaveBeenCalled();
+}
+
+function installSuccessfulDecode(width: number, height: number): void {
+  URL.createObjectURL = vi.fn(() => "blob:preview");
+
+  const ImageMock = vi.fn(function MockImage(this: {
+    naturalWidth: number;
+    naturalHeight: number;
+    width: number;
+    height: number;
+    decoding: string;
+    onload: (() => void) | null;
+  }) {
+    this.naturalWidth = width;
+    this.naturalHeight = height;
+    this.width = width;
+    this.height = height;
+    this.decoding = "auto";
+    this.onload = null;
+    Object.defineProperty(this, "src", {
+      set: () => queueMicrotask(() => this.onload?.())
+    });
+  });
+
+  globalThis.Image = ImageMock as unknown as typeof Image;
 }

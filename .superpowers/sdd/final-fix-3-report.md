@@ -85,3 +85,84 @@
 ## Concerns
 
 None.
+
+## Review Fix Evidence
+
+### Root cause follow-up
+
+The first parser pass extracted dimensions after checking only local offsets. It
+did not prove that those offsets belonged to a complete, internally consistent
+PNG IHDR, JPEG SOF, or WebP RIFF/chunk header. The first test pass also exercised
+App state via source strings and uploader lifecycle via controller methods, so
+removing real React wiring could leave those tests green.
+
+### RED evidence
+
+`npm.cmd run test -- src/tests/loadImage.test.ts` failed 9 of 27 tests after the
+review fixtures were added. Every malformed PNG, JPEG, and WebP case reached the
+sentinel `Image` constructor and failed with `browser decode was touched` instead
+of `Image header is malformed or unsupported.` The failing cases were:
+
+- PNG zero IHDR length and truncation before the complete 33-byte IHDR chunk;
+- JPEG SOF missing its component field, inconsistent component records, and a
+  missing `0xff` marker prefix;
+- WebP RIFF size past EOF, missing odd-chunk padding, VP8 inter-frame header, and
+  VP8L nonzero version.
+
+The five new 4,000 x 4,000 `loadImageFromFile` cases passed during RED, proving
+that the existing strict `>` pixel guard permits exactly 16,000,000 pixels for
+PNG, JPEG, VP8X, VP8, and VP8L.
+
+Mounted-test mutation checks supplied integration RED evidence against the
+otherwise-correct reviewed implementation:
+
+- With the App generation-error reset temporarily removed,
+  `npm.cmd run test -- src/tests/appStateSafety.test.ts` failed 1 of 3 tests:
+  `a generation error clears the previous pattern` received the old pattern
+  instead of `null`.
+- With ImageUploader's real `useEffect` lifecycle wiring temporarily removed,
+  `npm.cmd run test -- src/tests/ImageUploaderComponent.test.tsx` failed 1 of 2
+  tests: unmount produced zero `URL.revokeObjectURL("blob:pending")` calls.
+
+Both mutations were restored immediately after the expected failures. The
+mounted suites then passed 5 of 5 tests.
+
+### Review changes
+
+- PNG now requires the signature, declared IHDR length 13, `IHDR` type, and the
+  complete 13-byte data plus four-byte CRC field before dimensions are returned.
+- JPEG now requires marker prefixes, rejects a repeated SOI/zero marker, and
+  requires SOF length to equal `8 + 3 * componentCount` with at least one complete
+  component record.
+- WebP now requires the RIFF boundary to match the file, checks padded first-chunk
+  bounds, requires VP8X's fixed ten-byte chunk, rejects VP8 inter frames, and
+  requires VP8L version zero.
+- App tests mount the real App and execute upload, invalid settings, generation
+  error, and invalid-to-valid regeneration through React state and effects.
+- ImageUploader tests mount the real component under `StrictMode`, drive its file
+  input, replay effects, unmount with deferred work, and verify stale URL cleanup.
+
+`react-test-renderer` 19.2.7 and its React 19 typings were added as dev-only test
+infrastructure. The repository's Vitest environment is `node` and has no DOM
+renderer, so an effect-capable test renderer was necessary for genuine component
+mount/unmount coverage. Its version matches React 19.2.7, it is absent from runtime
+dependencies, and no browser bundle dependency was added.
+
+### Final verification
+
+- `npm.cmd run test -- src/tests/loadImage.test.ts src/tests/appStateSafety.test.ts src/tests/ImageUploaderComponent.test.tsx src/tests/ImageUploader.test.ts`:
+  PASS, 4 files and 38 tests.
+- `npm.cmd run test`: PASS, 24 files and 194 tests.
+- `npm.cmd run typecheck`: PASS.
+- `npm.cmd run build`: PASS, 1,819 modules transformed.
+- `git diff --check`: PASS.
+
+### Review self-check
+
+All reviewer-named malformed cases call `loadImageFromFile` and assert both
+`URL.createObjectURL` and `Image` remain untouched. RIFF payload bounds account for
+the mandatory even-byte padding independently of the declared file boundary.
+The standalone post-decode oversized guard remains covered. No App or uploader
+production behavior changed in this review fix; the new mounted tests protect the
+existing state and lifecycle wiring. No canvas, background, palette, export,
+interpolation, or tab module was touched.

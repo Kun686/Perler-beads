@@ -1,0 +1,121 @@
+import { StrictMode } from "react";
+import { act } from "react";
+import TestRenderer from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { ImageUploader } from "../components/ImageUploader";
+import type { LoadedImage } from "../lib/image/loadImage";
+
+const uploaderMocks = vi.hoisted(() => ({ loadImageFromFile: vi.fn() }));
+
+vi.mock("../lib/image/loadImage", () => ({
+  loadImageFromFile: uploaderMocks.loadImageFromFile
+}));
+
+let renderer: TestRenderer.ReactTestRenderer | null;
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+beforeEach(() => {
+  renderer = null;
+  uploaderMocks.loadImageFromFile.mockReset();
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  suppressRendererDeprecation();
+});
+
+afterEach(async () => {
+  if (renderer) {
+    await act(async () => renderer?.unmount());
+  }
+  vi.restoreAllMocks();
+});
+
+describe("ImageUploader React lifecycle", () => {
+  test("accepts current work after StrictMode cleanup and effect replay", async () => {
+    const pending = deferred<LoadedImage>();
+    const onLoaded = vi.fn();
+    uploaderMocks.loadImageFromFile.mockReturnValue(pending.promise);
+    await mountUploader(onLoaded, vi.fn());
+
+    await chooseFile(imageFile("strict.png"));
+    pending.resolve(loaded("blob:strict"));
+    await act(async () => pending.promise);
+
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+    expect(onLoaded.mock.calls[0][0].name).toBe("strict.png");
+  });
+
+  test("unmount invalidates deferred work and revokes its eventual URL", async () => {
+    const pending = deferred<LoadedImage>();
+    const onLoaded = vi.fn();
+    const onError = vi.fn();
+    uploaderMocks.loadImageFromFile.mockReturnValue(pending.promise);
+    await mountUploader(onLoaded, onError);
+    await chooseFile(imageFile("pending.png"));
+
+    await act(async () => renderer?.unmount());
+    renderer = null;
+    pending.resolve(loaded("blob:pending"));
+    await act(async () => pending.promise);
+
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:pending");
+    expect(onLoaded).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+async function mountUploader(onLoaded: ReturnType<typeof vi.fn>, onError: ReturnType<typeof vi.fn>) {
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <StrictMode>
+        <ImageUploader
+          previewUrl={null}
+          uploadedFile={null}
+          onLoaded={onLoaded}
+          onError={onError}
+        />
+      </StrictMode>
+    );
+  });
+}
+
+async function chooseFile(file: File): Promise<void> {
+  const input = renderer?.root.findByType("input");
+  expect(input).toBeDefined();
+  await act(async () => {
+    input?.props.onChange({
+      target: { files: [file] },
+      currentTarget: { value: file.name }
+    });
+  });
+}
+
+function imageFile(name: string): File {
+  return new File(["image"], name, { type: "image/png" });
+}
+
+function loaded(previewUrl: string): LoadedImage {
+  return { image: {} as HTMLImageElement, previewUrl };
+}
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
+}
+
+function suppressRendererDeprecation(): void {
+  const original = console.error;
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    if (args[0] === "react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer") {
+      return;
+    }
+    original(...args);
+  });
+}
