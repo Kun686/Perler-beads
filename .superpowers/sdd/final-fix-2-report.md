@@ -2,22 +2,22 @@
 
 ## Root cause
 
-Background selection treated all matching quantized Lab bins as one global border
-cluster. A smooth three-side background could therefore be split across bins while
-a uniform, neutral subject on one edge became the selected model. Low-confidence
+Background selection treated each quantized Lab bin as a complete border model.
+A smooth three-side background could therefore be split across bins while a
+uniform, neutral subject on one edge became the selected model. Low-confidence
 requests also continued to use the selected UI tolerance instead of the
 conservative flood thresholds. Ragged feature matrices reached Lab conversion
 without a deterministic validation error.
 
 ## RED evidence
 
-`npm.cmd test -- src/tests/backgroundAnalysis.test.ts` initially failed 3 of 33
+`npm.cmd run test -- src/tests/backgroundAnalysis.test.ts` initially failed 3 of 33
 tests:
 
 - non-rectangular grids raised a property-access error rather than the required
   rectangular-grid error;
-- the 20x20 smooth three-side fixture selected the one-edge neutral subject
-  (`detectedColor.r` was 120);
+- the 20x20 smooth three-side fixture selected the one-edge neutral subject and
+  masked all 400 cells in balanced mode (`detectedColor.r` was 122);
 - low-confidence `balanced` and `broad` masks differed from `conservative`.
 
 After adding the exact low-confidence UI-copy assertions, the focused UI run also
@@ -27,10 +27,10 @@ failed because the rendered source still used the previous guidance text.
 
 - Validated rectangular feature grids before Lab analysis while preserving empty
   grids.
-- Replaced dominant-bin selection with deterministic, locally connected border
-  components. Border coordinates remain unique, components use index-based queue
-  traversal, side breadth is ranked before sample count, and selected-component
-  support constrains border growth.
+- Replaced dominant-bin selection with deterministic Lab components that retain
+  same-bin support and join locally continuous neighboring bins. Border coordinates
+  remain unique, components use index-based queue traversal, side breadth is ranked
+  before sample count, and selected-component support constrains border growth.
 - Calculated confidence before flood fill and selected conservative flood
   thresholds below 0.45 without modifying the returned confidence.
 - Added regression coverage for the three-side background, connected-component
@@ -45,12 +45,13 @@ failed because the rendered source still used the previous guidance text.
 - `src/tests/backgroundSettings.test.tsx`
 - `src/tests/smoke.test.ts`
 - `README.md`
+- `.superpowers/sdd/final-fix-2-report.md`
 
 ## Verification commands and results
 
-- `npm.cmd test -- src/tests/backgroundAnalysis.test.ts`: RED as described above.
-- `npm.cmd test -- src/tests/backgroundAnalysis.test.ts src/tests/backgroundSettings.test.tsx src/tests/smoke.test.ts`: PASS, 43 tests.
-- `npm.cmd test`: PASS, 153 tests.
+- `npm.cmd run test -- src/tests/backgroundAnalysis.test.ts`: RED as described above.
+- `npm.cmd run test -- src/tests/backgroundAnalysis.test.ts src/tests/backgroundSettings.test.tsx src/tests/smoke.test.ts`: PASS, 43 tests.
+- `npm.cmd run test`: PASS, 153 tests.
 - `npm.cmd run typecheck`: PASS.
 - `npm.cmd run build`: PASS.
 - `git diff --check`: PASS.
@@ -64,3 +65,10 @@ be inflated by a large flood result. The main regression preserves the subject
 edge, keeps the detected background from covering all 400 cells, and exercises
 the smooth local-link path. Existing transparent, gradient, exact-threshold,
 protected-outline/saturation, one-cell-hole, and four-mode tests remain covered.
+
+## Remaining concern
+
+This remains a deterministic color-and-connectivity heuristic, not semantic
+segmentation. A subject that is locally indistinguishable from the selected border
+component can still require preserving the original background or manual cleanup;
+the low-confidence fallback limits damage but cannot infer scene meaning.

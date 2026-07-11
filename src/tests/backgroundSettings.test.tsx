@@ -105,13 +105,15 @@ describe("BackgroundSettings", () => {
   });
 
   test("shows low-confidence guidance only for non-preserve modes", () => {
-    const warning = "背景较复杂，已自动使用保守识别；必要时请保留原背景。";
+    const warning = "背景较复杂，已自动使用保守识别；必要时请保留原背景";
 
     expect(renderSettings({ mode: "preserve", analysis: lowConfidenceAnalysis })).not.toContain(
       warning
     );
     expect(renderSettings({ mode: "empty", analysis: null })).not.toContain(warning);
-    expect(renderSettings({ mode: "empty", analysis: lowConfidenceAnalysis })).toContain(warning);
+    expect(renderSettings({ mode: "empty", analysis: lowConfidenceAnalysis })).toContain(
+      `<p class="background-analysis-warning">${warning}</p>`
+    );
     expect(renderSettings({ mode: "empty", analysis })).not.toContain(warning);
   });
 

@@ -149,7 +149,7 @@ export function BackgroundSettings({
 
       {mode !== "preserve" && analysis && analysis.confidence < 0.45 ? (
         <p className="background-analysis-warning">
-          背景较复杂，已自动使用保守识别；必要时请保留原背景。
+          背景较复杂，已自动使用保守识别；必要时请保留原背景
         </p>
       ) : null}
 
