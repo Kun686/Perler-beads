@@ -19,8 +19,6 @@ import { sampleCartoonCell, samplePhotoCell } from "./cartoonSampling";
 
 export type ResizeImageToGridOptions = {
   samplingMode?: SamplingMode;
-  colorMergeThreshold?: number;
-  removeBackground?: boolean;
   backgroundMode?: BackgroundMode;
   backgroundTolerance?: BackgroundTolerance;
 };
@@ -154,8 +152,7 @@ export function resizeImageToSamples(
   backgroundColor: string,
   options: ResizeImageToGridOptions = {}
 ): GridSample[][] {
-  const backgroundMode =
-    options.backgroundMode ?? (options.removeBackground ? "empty" : "white-beads");
+  const backgroundMode = options.backgroundMode ?? "white-beads";
 
   return processImageToSamples(image, {
     width,

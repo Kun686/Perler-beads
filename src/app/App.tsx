@@ -14,9 +14,9 @@ import {
   paintPatternCell,
   replacePatternColor
 } from "../lib/beads/editPattern";
-import { generatePattern, generatePatternFromSamples } from "../lib/beads/generatePattern";
+import { generatePatternFromSamples } from "../lib/beads/generatePattern";
 import { getPaletteById } from "../lib/beads/paletteRegistry";
-import { resizeImageToGrid, resizeImageToSamples } from "../lib/image/resizeImageToGrid";
+import { processImageToSamples } from "../lib/image/resizeImageToGrid";
 import { DEFAULT_GENERATOR_SETTINGS } from "../lib/settings/generatorPresets";
 import {
   applyPatternEdit,
@@ -28,6 +28,7 @@ import {
 } from "../lib/history/patternHistory";
 import { validateSettings } from "../lib/validation/validateSettings";
 import type { BeadPattern } from "../types/pattern";
+import type { BackgroundAnalysis } from "../types/processing";
 import type { GeneratorSettings } from "../types/settings";
 import type { PatternTool } from "../types/tools";
 
@@ -37,6 +38,7 @@ export default function App() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [settings, setSettings] = useState<GeneratorSettings>(DEFAULT_GENERATOR_SETTINGS);
   const [patternHistory, setPatternHistory] = useState<PatternHistoryState | null>(null);
+  const [backgroundAnalysis, setBackgroundAnalysis] = useState<BackgroundAnalysis | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedColorId, setSelectedColorId] = useState<string | null>(null);
@@ -80,52 +82,29 @@ export default function App() {
 
   useEffect(() => {
     if (!imageElement) {
+      setBackgroundAnalysis(null);
       setIsGenerating(false);
       return;
     }
 
     if (!settingsValidation.ok) {
+      setBackgroundAnalysis(null);
       setIsGenerating(false);
       return;
     }
 
     let isCancelled = false;
+    setBackgroundAnalysis(null);
     setIsGenerating(true);
 
     const frameId = requestAnimationFrame(() => {
       try {
-        const processingOptions = {
-          samplingMode: settings.imageMode === "photo" ? ("smooth" as const) : ("auto" as const),
-          colorMergeThreshold: settings.colorMergeThreshold,
-          removeBackground: settings.backgroundMode === "empty",
-          backgroundMode: settings.backgroundMode
-        };
-        const nextPattern =
-          settings.imageMode === "photo"
-            ? generatePattern(
-                resizeImageToGrid(
-                  imageElement,
-                  settings.width,
-                  settings.height,
-                  settings.cropMode,
-                  settings.backgroundColor,
-                  processingOptions
-                ),
-                settings,
-                activePalette.colors
-              )
-            : generatePatternFromSamples(
-                resizeImageToSamples(
-                  imageElement,
-                  settings.width,
-                  settings.height,
-                  settings.cropMode,
-                  settings.backgroundColor,
-                  processingOptions
-                ),
-                settings,
-                activePalette.colors
-              );
+        const processed = processImageToSamples(imageElement, settings);
+        const nextPattern = generatePatternFromSamples(
+          processed.samples,
+          settings,
+          activePalette.colors
+        );
 
         if (isCancelled) {
           return;
@@ -134,6 +113,7 @@ export default function App() {
         setPatternHistory((currentHistory) =>
           replacePatternBaseline(currentHistory, nextPattern)
         );
+        setBackgroundAnalysis(processed.background);
         setSelectedColorId((currentColorId) =>
           currentColorId && nextPattern.colorCounts[currentColorId] ? currentColorId : null
         );
@@ -145,6 +125,7 @@ export default function App() {
         setErrorMessage(null);
       } catch (error) {
         if (!isCancelled) {
+          setBackgroundAnalysis(null);
           setErrorMessage(error instanceof Error ? error.message : "生成失败，请重试。");
         }
       } finally {
@@ -172,6 +153,7 @@ export default function App() {
     settings.isolatedCleanupCount,
     settings.maxColors,
     settings.backgroundMode,
+    settings.backgroundTolerance,
     settings.smallColorMergeCount,
     settings.width,
     settingsValidation.ok
@@ -268,6 +250,7 @@ export default function App() {
               setImageElement(image);
               setPreviewUrl(nextPreviewUrl);
               setPatternHistory(null);
+              setBackgroundAnalysis(null);
               setSelectedColorId(null);
               setErrorMessage(null);
             }}

@@ -1,8 +1,21 @@
 import { describe, expect, test } from "vitest";
 import { generatePatternFromSamples } from "../lib/beads/generatePattern";
+import { applyBackgroundMode } from "../lib/image/backgroundAnalysis";
+import type { ResizeImageToGridOptions } from "../lib/image/resizeImageToGrid";
 import type { BeadColor, RgbColor } from "../types/bead";
-import type { GridCandidateKind, GridSample } from "../types/processing";
-import type { GeneratorSettings } from "../types/settings";
+import type {
+  BackgroundAnalysis,
+  GridCandidateKind,
+  GridSample
+} from "../types/processing";
+import type { BackgroundMode, GeneratorSettings, ImageMode } from "../types/settings";
+
+type AssertTrue<T extends true> = T;
+type OmitsRemoveBackground = AssertTrue<
+  "removeBackground" extends keyof ResizeImageToGridOptions ? false : true
+>;
+
+const omitsRemoveBackground: OmitsRemoveBackground = true;
 
 const palette: BeadColor[] = [
   color("white", "W", "#FFFFFF", { r: 255, g: 255, b: 255 }),
@@ -201,6 +214,64 @@ describe("cartoon pattern pipeline", () => {
   });
 });
 
+describe("background mode parity", () => {
+  test("does not expose a duplicate remove-background option", () => {
+    expect(omitsRemoveBackground).toBe(true);
+  });
+
+  test.each(["cartoon", "photo"] as const)(
+    "%s mode honors empty background cells",
+    (imageMode) => {
+      const analysis = sharedAnalysis();
+      const prepared = applyBackgroundMode(
+        modeSampleGrid(imageMode),
+        analysis,
+        "empty",
+        { r: 21, g: 87, b: 168 }
+      );
+      const pattern = generatePatternFromSamples(
+        prepared,
+        {
+          ...settings,
+          width: 3,
+          height: 2,
+          imageMode,
+          backgroundMode: "empty"
+        },
+        palette
+      );
+
+      expect(pattern.emptyCells).toBe(analysis.backgroundCells);
+      expect(pattern.totalBeads + pattern.emptyCells).toBe(pattern.canvasCells);
+    }
+  );
+
+  test.each([
+    ["preserve", "mid-gray", false],
+    ["empty", "__empty__", true],
+    ["white-beads", "white", false],
+    ["color", "blue", false]
+  ] as const)(
+    "%s mode produces the same masked cells for cartoon and photo samples",
+    (backgroundMode, expectedColorId, expectedEmpty) => {
+      const patterns = (["cartoon", "photo"] as const).map((imageMode) =>
+        generateBackgroundPattern(imageMode, backgroundMode)
+      );
+      const backgroundCoordinates = [[0, 0], [1, 0], [0, 1]] as const;
+
+      for (const pattern of patterns) {
+        for (const [x, y] of backgroundCoordinates) {
+          expect(pattern.cells[y][x].colorId).toBe(expectedColorId);
+          expect(Boolean(pattern.cells[y][x].isEmpty)).toBe(expectedEmpty);
+        }
+
+        expect(pattern.emptyCells).toBe(backgroundMode === "empty" ? 3 : 0);
+        expect(pattern.totalBeads + pattern.emptyCells).toBe(pattern.canvasCells);
+      }
+    }
+  );
+});
+
 function grid(
   width: number,
   height: number,
@@ -238,4 +309,56 @@ function candidate(
 
 function color(id: string, code: string, hex: string, rgb: RgbColor): BeadColor {
   return { id, code, name: id, hex, rgb };
+}
+
+function sharedAnalysis(): BackgroundAnalysis {
+  return {
+    mask: [
+      [true, true, false],
+      [true, false, false]
+    ],
+    detectedColor: { r: 148, g: 159, b: 163 },
+    confidence: 0.9,
+    backgroundCells: 3,
+    foregroundCells: 3
+  };
+}
+
+function modeSampleGrid(imageMode: ImageMode): GridSample[][] {
+  const backgroundKind = imageMode === "cartoon" ? "background" : "color";
+
+  return [
+    [
+      sample(backgroundKind, { r: 148, g: 159, b: 163 }, true),
+      sample(backgroundKind, { r: 148, g: 159, b: 163 }, true),
+      sample("color", { r: 245, g: 35, b: 55 }, true)
+    ],
+    [
+      sample(backgroundKind, { r: 148, g: 159, b: 163 }, true),
+      sample("color", { r: 245, g: 35, b: 55 }, true),
+      sample("outline", { r: 0, g: 0, b: 0 }, true)
+    ]
+  ];
+}
+
+function generateBackgroundPattern(imageMode: ImageMode, backgroundMode: BackgroundMode) {
+  const prepared = applyBackgroundMode(
+    modeSampleGrid(imageMode),
+    sharedAnalysis(),
+    backgroundMode,
+    { r: 21, g: 87, b: 168 }
+  );
+
+  return generatePatternFromSamples(
+    prepared,
+    {
+      ...settings,
+      width: 3,
+      height: 2,
+      imageMode,
+      backgroundMode,
+      backgroundColor: "#1557a8"
+    },
+    palette
+  );
 }
