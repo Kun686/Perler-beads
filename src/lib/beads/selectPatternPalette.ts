@@ -1,7 +1,8 @@
 import { deltaE76, findNearestPerceptualColor, rgbToLab } from "../color/lab";
 import type { BeadColor } from "../../types/bead";
-import type { GridColorCandidate, GridSample } from "../../types/processing";
+import type { GridSample } from "../../types/processing";
 import type { ImageMode } from "../../types/settings";
+import { isCanonicalFilledBackgroundSample } from "../image/backgroundAnalysis";
 
 type WeightedPaletteColor = {
   color: BeadColor;
@@ -21,9 +22,33 @@ export function selectPatternPalette(
     throw new Error("Palette cannot be empty.");
   }
 
-  const hitMap = new Map<string, WeightedPaletteColor>();
+  const selectionLimit = Math.floor(maxColors);
+
+  if (!Number.isFinite(maxColors) || selectionLimit < 1) {
+    throw new Error("maxColors must provide an integer limit of at least 1.");
+  }
+
   const nearestCache = new Map<string, BeadColor>();
   const paletteIndexes = new Map(basePalette.map((color, index) => [color.id, index]));
+  const mandatoryColors = collectMandatoryColors(samples, basePalette, nearestCache);
+
+  if (mandatoryColors.size > selectionLimit) {
+    throw new Error(
+      `Mandatory filled-background colors (${mandatoryColors.size}) exceed maxColors limit (${selectionLimit}).`
+    );
+  }
+
+  const hitMap = new Map<string, WeightedPaletteColor>();
+
+  for (const color of mandatoryColors.values()) {
+    hitMap.set(color.id, {
+      color,
+      weight: 0,
+      protected: true,
+      exact: true,
+      paletteIndex: paletteIndexes.get(color.id) ?? basePalette.length
+    });
+  }
 
   for (const row of samples) {
     for (const sample of row) {
@@ -46,7 +71,7 @@ export function selectPatternPalette(
         const color = findNearestPerceptualColor(candidate.rgb, basePalette, nearestCache);
         const candidateWeight =
           candidate.score * (index === 0 ? 1 : 0.35) * (candidate.protected ? 1.3 : 1);
-        const exact = isExactBackgroundCandidate(candidate);
+        const exact = isCanonicalFilledBackgroundSample(sample);
         const existing = hitMap.get(color.id);
 
         if (existing) {
@@ -105,16 +130,35 @@ export function selectPatternPalette(
   });
   const selected = (eligibleClusters.length > 0 ? eligibleClusters : clusters)
     .sort(compareWeightedColors)
-    .slice(0, Math.max(1, Math.floor(maxColors)))
+    .slice(0, selectionLimit)
     .map((cluster) => cluster.color);
 
   return selected.length > 0 ? selected : [basePalette[0]];
 }
 
-export function isExactBackgroundCandidate(
-  candidate: GridColorCandidate | undefined
-): candidate is GridColorCandidate {
-  return candidate?.kind === "background" && candidate.protected;
+function collectMandatoryColors(
+  samples: GridSample[][],
+  basePalette: BeadColor[],
+  nearestCache: Map<string, BeadColor>
+): Map<string, BeadColor> {
+  const mandatoryColors = new Map<string, BeadColor>();
+
+  for (const row of samples) {
+    for (const sample of row) {
+      if (!isCanonicalFilledBackgroundSample(sample)) {
+        continue;
+      }
+
+      const color = findNearestPerceptualColor(
+        sample.candidates[0].rgb,
+        basePalette,
+        nearestCache
+      );
+      mandatoryColors.set(color.id, color);
+    }
+  }
+
+  return mandatoryColors;
 }
 
 function compareWeightedColors(a: WeightedPaletteColor, b: WeightedPaletteColor): number {

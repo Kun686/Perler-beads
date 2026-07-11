@@ -171,6 +171,22 @@ export function applyBackgroundMode(
   );
 }
 
+export function isCanonicalFilledBackgroundSample(sample: GridSample): boolean {
+  const candidate = sample.candidates[0];
+
+  return (
+    !sample.isEmpty &&
+    sample.candidates.length === 1 &&
+    sample.confidence === 1 &&
+    sample.edgeCoverage === 0 &&
+    sample.backgroundCoverage === 1 &&
+    candidate?.kind === "background" &&
+    candidate.protected === true &&
+    candidate.coverage === 1 &&
+    candidate.score === 1
+  );
+}
+
 function cloneSample(sample: GridSample): GridSample {
   return {
     ...sample,

@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { generatePatternFromSamples } from "../lib/beads/generatePattern";
+import { buildMaterialsCsv } from "../lib/export/exportCsv";
 import { applyBackgroundMode } from "../lib/image/backgroundAnalysis";
 import type { ResizeImageToGridOptions } from "../lib/image/resizeImageToGrid";
 import type { BeadColor, RgbColor } from "../types/bead";
+import type { BeadPattern } from "../types/pattern";
 import type {
   BackgroundAnalysis,
   GridCandidateKind,
@@ -271,48 +273,86 @@ describe("background mode parity", () => {
     }
   );
 
-  test("keeps every small custom-filled background cell on its exact purchasing identity", () => {
-    const customPalette = [
+  test.each(["cartoon", "photo"] as const)(
+    "%s cleanup restores every canonical fill from the selected palette",
+    (imageMode) => {
+      const pattern = generateCleanupRestorationPattern(imageMode);
+
+      for (const [x, y] of [[0, 0], [9, 9]] as const) {
+        expect(pattern.cells[y][x]).toMatchObject({
+          colorId: "A1",
+          code: "A1",
+          hex: "#F13D4A"
+        });
+      }
+      expect(pattern.palette.map((item) => item.id)).toEqual(["A1", "B1"]);
+      expect(pattern.colorCounts).toEqual({ A1: 2, B1: 98 });
+    }
+  );
+
+  test("does not restore a fourth low-score background candidate", () => {
+    const noncanonical: GridSample = {
+      candidates: [
+        candidate("color", { r: 245, g: 35, b: 55 }, 1, true),
+        candidate("color", { r: 21, g: 87, b: 168 }, 0.2, false),
+        candidate("color", { r: 255, g: 200, b: 48 }, 0.1, false),
+        candidate("background", { r: 241, g: 61, b: 74 }, 0.01, true)
+      ],
+      confidence: 1,
+      edgeCoverage: 0,
+      backgroundCoverage: 1,
+      isEmpty: false
+    };
+    const noncanonicalPalette = [
+      color("B1", "B1", "#1557A8", { r: 21, g: 87, b: 168 }),
       color("A1", "A1", "#F13D4A", { r: 241, g: 61, b: 74 }),
-      color("B1", "B1", "#1557A8", { r: 21, g: 87, b: 168 })
+      color("A2", "A2", "#F52337", { r: 245, g: 35, b: 55 }),
+      color("C1", "C1", "#FFC830", { r: 255, g: 200, b: 48 })
     ];
-    const source = grid(10, 10, () => sample("color", { r: 21, g: 87, b: 168 }, true));
+    const pattern = generatePatternFromSamples(
+      [[noncanonical]],
+      { ...settings, width: 1, height: 1, imageMode: "photo", maxColors: 4 },
+      noncanonicalPalette
+    );
+
+    expect(pattern.cells[0][0]).toMatchObject({
+      colorId: "A2",
+      code: "A2",
+      hex: "#F52337"
+    });
+  });
+
+  test("preserves an empty sentinel even when it carries a background candidate", () => {
     const prepared = applyBackgroundMode(
-      source,
-      backgroundAnalysis(10, 10, [[0, 0], [9, 9]]),
+      [[sample("color", { r: 21, g: 87, b: 168 })]],
+      backgroundAnalysis(1, 1, [[0, 0]]),
       "color",
       { r: 241, g: 61, b: 74 }
     );
+    prepared[0][0] = { ...prepared[0][0], isEmpty: true };
     const pattern = generatePatternFromSamples(
       prepared,
-      {
-        ...settings,
-        width: 10,
-        height: 10,
-        maxColors: 2,
-        imageMode: "photo",
-        backgroundMode: "color",
-        backgroundColor: "#F13D4A",
-        smallColorMergeCount: 3
-      },
-      customPalette
+      { ...settings, width: 1, height: 1 },
+      [
+        color("B1", "B1", "#1557A8", { r: 21, g: 87, b: 168 }),
+        color("A1", "A1", "#F13D4A", { r: 241, g: 61, b: 74 })
+      ]
     );
 
-    for (const [x, y] of [[0, 0], [9, 9]] as const) {
-      expect(pattern.cells[y][x]).toMatchObject({
-        colorId: "A1",
-        code: "A1",
-        hex: "#F13D4A"
-      });
-    }
-    expect(pattern.palette.map((item) => item.id)).toEqual(["A1", "B1"]);
-    expect(pattern.colorCounts).toEqual({ A1: 2, B1: 98 });
+    expect(pattern.cells[0][0]).toEqual({
+      x: 0,
+      y: 0,
+      colorId: "__empty__",
+      code: "",
+      hex: "#FFFFFF",
+      isEmpty: true
+    });
   });
 
   test("pins white-beads cells to actual white instead of a dominant near-white", () => {
     const whitePalette = [
-      color("actual-white", "W1", "#FFFFFF", { r: 255, g: 255, b: 255 }),
-      color("near-white", "W2", "#F6F6F2", { r: 246, g: 246, b: 242 })
+      color("near-white", "W2", "#F6F6F2", { r: 246, g: 246, b: 242 }),
+      color("actual-white", "W1", "#FFFFFF", { r: 255, g: 255, b: 255 })
     ];
     const source = grid(10, 10, () => sample("color", { r: 246, g: 246, b: 242 }, true));
     const prepared = applyBackgroundMode(
@@ -339,6 +379,30 @@ describe("background mode parity", () => {
       hex: "#FFFFFF"
     });
     expect(pattern.colorCounts).toEqual({ "actual-white": 100 });
+  });
+
+  test("keeps generated palette and CSV rows complete, unique, and stable", () => {
+    const first = generateCleanupRestorationPattern("photo");
+    const second = generateCleanupRestorationPattern("photo");
+    const usedIds = Object.keys(first.colorCounts);
+    const cellColorIds = first.cells
+      .flat()
+      .filter((cell) => !cell.isEmpty)
+      .map((cell) => cell.colorId);
+    const paletteIds = first.palette.map((item) => item.id);
+    const csvRows = buildMaterialsCsv(first).split("\n").slice(1);
+
+    expect(second).toEqual(first);
+    expect(new Set(paletteIds).size).toBe(paletteIds.length);
+    expect(new Set(paletteIds)).toEqual(new Set(cellColorIds));
+    expect(new Set(paletteIds)).toEqual(new Set(usedIds));
+    expect(csvRows).toHaveLength(usedIds.length);
+
+    for (const color of first.palette) {
+      const matchingRows = csvRows.filter((row) => row.startsWith(`${color.code},`));
+      expect(matchingRows).toHaveLength(1);
+      expect(matchingRows[0]).toContain(`,${first.colorCounts[color.id]}`);
+    }
   });
 });
 
@@ -412,6 +476,35 @@ function backgroundAnalysis(
     backgroundCells: backgroundCoordinates.length,
     foregroundCells: width * height - backgroundCoordinates.length
   };
+}
+
+function generateCleanupRestorationPattern(imageMode: ImageMode): BeadPattern {
+  const customPalette = [
+    color("B1", "B1", "#1557A8", { r: 21, g: 87, b: 168 }),
+    color("A1", "A1", "#F13D4A", { r: 241, g: 61, b: 74 })
+  ];
+  const source = grid(10, 10, () => sample("color", { r: 21, g: 87, b: 168 }, true));
+  const prepared = applyBackgroundMode(
+    source,
+    backgroundAnalysis(10, 10, [[0, 0], [9, 9]]),
+    "color",
+    { r: 241, g: 61, b: 74 }
+  );
+
+  return generatePatternFromSamples(
+    prepared,
+    {
+      ...settings,
+      width: 10,
+      height: 10,
+      maxColors: 2,
+      imageMode,
+      backgroundMode: "color",
+      backgroundColor: "#F13D4A",
+      smallColorMergeCount: 3
+    },
+    customPalette
+  );
 }
 
 function modeSampleGrid(imageMode: ImageMode): GridSample[][] {

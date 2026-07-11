@@ -5,10 +5,10 @@ import type { BeadColor, RgbColor } from "../types/bead";
 import type { BackgroundAnalysis, GridSample } from "../types/processing";
 
 const palette: BeadColor[] = [
-  color("A1", "A1", "#F13D4A", { r: 241, g: 61, b: 74 }),
+  color("C1", "C1", "#FFC830", { r: 255, g: 200, b: 48 }),
   color("A2", "A2", "#F52337", { r: 245, g: 35, b: 55 }),
-  color("B1", "B1", "#1557A8", { r: 21, g: 87, b: 168 }),
-  color("C1", "C1", "#FFC830", { r: 255, g: 200, b: 48 })
+  color("A1", "A1", "#F13D4A", { r: 241, g: 61, b: 74 }),
+  color("B1", "B1", "#1557A8", { r: 21, g: 87, b: 168 })
 ];
 
 describe("selectPatternPalette", () => {
@@ -55,6 +55,26 @@ describe("selectPatternPalette", () => {
     expect(selectPatternPalette(samples, 4, palette, "cartoon").map((item) => item.id))
       .toEqual(["A2"]);
   });
+
+  test("aggregates ordinary and canonical evidence for the same palette ID once", () => {
+    const exact = canonicalFilledSample({ r: 241, g: 61, b: 74 });
+    const ordinary = sample({ r: 241, g: 61, b: 74 }, true);
+
+    expect(selectPatternPalette([[exact, ordinary]], 4, palette, "cartoon").map(
+      (item) => item.id
+    )).toEqual(["A1"]);
+  });
+
+  test("fails when distinct mandatory exact colors exceed maxColors", () => {
+    const samples = [[
+      canonicalFilledSample({ r: 241, g: 61, b: 74 }),
+      canonicalFilledSample({ r: 21, g: 87, b: 168 })
+    ]];
+
+    expect(() => selectPatternPalette(samples, 1, palette, "cartoon")).toThrow(
+      "Mandatory filled-background colors (2) exceed maxColors limit (1)."
+    );
+  });
 });
 
 function grid(
@@ -83,6 +103,15 @@ function sample(rgb: RgbColor, protectedColor = false): GridSample {
     backgroundCoverage: 0,
     isEmpty: false
   };
+}
+
+function canonicalFilledSample(rgb: RgbColor): GridSample {
+  return applyBackgroundMode(
+    [[sample({ r: 0, g: 0, b: 0 })]],
+    analysis(1, 1, [[0, 0]]),
+    "color",
+    rgb
+  )[0][0];
 }
 
 function analysis(

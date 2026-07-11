@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { deltaE76, rgbToLab } from "../lib/color/lab";
 import {
   analyzeBackground,
-  applyBackgroundMode
+  applyBackgroundMode,
+  isCanonicalFilledBackgroundSample
 } from "../lib/image/backgroundAnalysis";
 import type {
   BackgroundAnalysis,
@@ -426,6 +427,34 @@ describe("background mode application", () => {
   const white = { r: 255, g: 255, b: 255 };
   const sourceBackground = { r: 210, g: 220, b: 230 };
   const fill = { r: 38, g: 160, b: 120 };
+
+  test("recognizes only the canonical synthetic filled-background sample", () => {
+    const canonical = applyBackgroundMode(
+      [[colorSample(sourceBackground)]],
+      modeAnalysis([[true]]),
+      "color",
+      fill
+    )[0][0];
+    const candidate = canonical.candidates[0];
+
+    expect(isCanonicalFilledBackgroundSample(canonical)).toBe(true);
+
+    const noncanonicalSamples: GridSample[] = [
+      { ...canonical, isEmpty: true },
+      { ...canonical, confidence: 0.999999 },
+      { ...canonical, edgeCoverage: 0.000001 },
+      { ...canonical, backgroundCoverage: 0.999999 },
+      { ...canonical, candidates: [{ ...candidate, kind: "color" }] },
+      { ...canonical, candidates: [{ ...candidate, protected: false }] },
+      { ...canonical, candidates: [{ ...candidate, coverage: 0.999999 }] },
+      { ...canonical, candidates: [{ ...candidate, score: 0.999999 }] },
+      { ...canonical, candidates: [candidate, { ...candidate, score: 0.01 }] }
+    ];
+
+    for (const sample of noncanonicalSamples) {
+      expect(isCanonicalFilledBackgroundSample(sample)).toBe(false);
+    }
+  });
 
   test.each([
     ["preserve", sourceBackground, false],

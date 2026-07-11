@@ -3,14 +3,12 @@ import type { BeadColor, RgbColor } from "../../types/bead";
 import type { BeadPattern, PatternCell } from "../../types/pattern";
 import type { GridSample } from "../../types/processing";
 import type { GeneratorSettings } from "../../types/settings";
+import { isCanonicalFilledBackgroundSample } from "../image/backgroundAnalysis";
 import { resolveCartoonOutlineCandidates } from "../image/resolveCartoonOutlines";
 import { cleanupCartoonPattern } from "./adaptiveCartoonCleanup";
 import { countColors } from "./countColors";
 import { refinePatternTopology } from "./refinePatternTopology";
-import {
-  isExactBackgroundCandidate,
-  selectPatternPalette
-} from "./selectPatternPalette";
+import { selectPatternPalette } from "./selectPatternPalette";
 import { splitBoards } from "./splitBoards";
 
 type PatternGenerationSettings = Omit<GeneratorSettings, "maxColors"> & {
@@ -43,10 +41,12 @@ export function generatePatternFromSamples(
   const finalCells = restoreExactBackgroundCells(
     cleanedCells,
     preparedSamples,
+    selectedPalette,
     basePalette
   );
   const colorCounts = countColors(finalCells);
   const usedColorIds = new Set(Object.keys(colorCounts));
+  const usedPalette = buildUsedPatternPalette(selectedPalette, usedColorIds);
   const canvasCells = settings.width * settings.height;
   const totalBeads = Object.values(colorCounts).reduce((sum, count) => sum + count, 0);
 
@@ -54,7 +54,7 @@ export function generatePatternFromSamples(
     width: settings.width,
     height: settings.height,
     cells: finalCells,
-    palette: selectedPalette.filter((color) => usedColorIds.has(color.id)),
+    palette: usedPalette,
     colorCounts,
     canvasCells,
     emptyCells: canvasCells - totalBeads,
@@ -66,27 +66,63 @@ export function generatePatternFromSamples(
 function restoreExactBackgroundCells(
   cells: PatternCell[][],
   samples: GridSample[][],
+  selectedPalette: BeadColor[],
   basePalette: BeadColor[]
 ): PatternCell[][] {
   const nearestCache = new Map<string, BeadColor>();
+  const selectedById = new Map(selectedPalette.map((color) => [color.id, color]));
 
   return cells.map((row, y) =>
     row.map((cell, x) => {
-      const candidate = samples[y]?.[x]?.candidates.find(isExactBackgroundCandidate);
-
-      if (!candidate) {
+      if (cell.isEmpty) {
         return cell;
       }
 
-      const exactColor = findNearestPerceptualColor(
-        candidate.rgb,
+      const sample = samples[y]?.[x];
+
+      if (!sample || !isCanonicalFilledBackgroundSample(sample)) {
+        return cell;
+      }
+
+      const mandatoryColor = findNearestPerceptualColor(
+        sample.candidates[0].rgb,
         basePalette,
         nearestCache
       );
+      const exactColor = selectedById.get(mandatoryColor.id);
+
+      if (!exactColor) {
+        throw new Error(
+          `Mandatory filled-background color "${mandatoryColor.id}" is missing from selected palette.`
+        );
+      }
 
       return recolorCell(cell, exactColor);
     })
   );
+}
+
+function buildUsedPatternPalette(
+  selectedPalette: BeadColor[],
+  usedColorIds: Set<string>
+): BeadColor[] {
+  const selectedById = new Map<string, BeadColor>();
+
+  for (const color of selectedPalette) {
+    if (selectedById.has(color.id)) {
+      throw new Error(`Selected palette contains duplicate color ID "${color.id}".`);
+    }
+
+    selectedById.set(color.id, color);
+  }
+
+  for (const colorId of usedColorIds) {
+    if (!selectedById.has(colorId)) {
+      throw new Error(`Used pattern color "${colorId}" is missing from selected palette.`);
+    }
+  }
+
+  return selectedPalette.filter((color) => usedColorIds.has(color.id));
 }
 
 export function generatePattern(
