@@ -12,7 +12,7 @@ type ExportPanelProps = {
 
 export function ExportPanel({ pattern, settings }: ExportPanelProps) {
   const [isPngExporting, setIsPngExporting] = useState(false);
-  const [pngError, setPngError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const pngExportingRef = useRef(false);
 
   async function handlePngExport(): Promise<void> {
@@ -22,15 +22,29 @@ export function ExportPanel({ pattern, settings }: ExportPanelProps) {
 
     pngExportingRef.current = true;
     setIsPngExporting(true);
-    setPngError(null);
+    setExportError(null);
 
     try {
       await downloadPatternPng(pattern, settings);
     } catch (error) {
-      setPngError(error instanceof Error ? error.message : "PNG 导出失败，请重试。");
+      setExportError(error instanceof Error ? error.message : "PNG 导出失败，请重试。");
     } finally {
       pngExportingRef.current = false;
       setIsPngExporting(false);
+    }
+  }
+
+  function handleCsvExport(): void {
+    if (!pattern) {
+      return;
+    }
+
+    setExportError(null);
+
+    try {
+      downloadMaterialsCsv(pattern);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "CSV 导出失败，请重试。");
     }
   }
 
@@ -47,14 +61,12 @@ export function ExportPanel({ pattern, settings }: ExportPanelProps) {
       <button
         type="button"
         disabled={!pattern}
-        onClick={() => {
-          if (pattern) downloadMaterialsCsv(pattern);
-        }}
+        onClick={handleCsvExport}
       >
         <FileDown size={18} aria-hidden="true" />
         下载 CSV 材料清单
       </button>
-      {pngError ? <p className="export-error" role="alert">{pngError}</p> : null}
+      {exportError ? <p className="export-error" role="alert">{exportError}</p> : null}
     </div>
   );
 }

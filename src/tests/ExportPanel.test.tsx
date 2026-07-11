@@ -5,12 +5,19 @@ import { ExportPanel } from "../components/ExportPanel";
 import { DEFAULT_GENERATOR_SETTINGS } from "../lib/settings/generatorPresets";
 import type { BeadPattern } from "../types/pattern";
 
-const exportMocks = vi.hoisted(() => ({ downloadPatternPng: vi.fn() }));
+const exportMocks = vi.hoisted(() => ({
+  downloadPatternPng: vi.fn(),
+  downloadMaterialsCsv: vi.fn()
+}));
 vi.mock("../lib/export/exportPng", () => ({ downloadPatternPng: exportMocks.downloadPatternPng }));
+vi.mock("../lib/export/exportCsv", () => ({
+  downloadMaterialsCsv: exportMocks.downloadMaterialsCsv
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 beforeEach(() => {
   exportMocks.downloadPatternPng.mockReset();
+  exportMocks.downloadMaterialsCsv.mockReset();
   suppressRendererDeprecation();
 });
 
@@ -47,6 +54,25 @@ describe("ExportPanel", () => {
 
     const alert = renderer.root.findByProps({ role: "alert" });
     expect(alert.children.join("")).toContain("PNG 导出失败，请重试。");
+  });
+
+  test("renders a recoverable local error when CSV export fails", async () => {
+    exportMocks.downloadMaterialsCsv
+      .mockImplementationOnce(() => { throw new Error("CSV 导出失败，请重试。"); })
+      .mockImplementationOnce(() => undefined);
+    const renderer = await renderPanel();
+    const csvButton = renderer.root.findAllByType("button")[1];
+
+    await act(async () => csvButton.props.onClick());
+
+    expect(renderer.root.findByProps({ role: "alert" }).children.join(""))
+      .toContain("CSV 导出失败，请重试。");
+    expect(csvButton.props.disabled).toBe(false);
+
+    await act(async () => csvButton.props.onClick());
+
+    expect(exportMocks.downloadMaterialsCsv).toHaveBeenCalledTimes(2);
+    expect(renderer.root.findAllByProps({ role: "alert" })).toHaveLength(0);
   });
 });
 

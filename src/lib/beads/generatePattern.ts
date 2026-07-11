@@ -257,18 +257,19 @@ function mergeSurroundedIslands(
   }
 
   const paletteById = new Map(palette.map((color) => [color.id, color]));
-  const visited = new Set<string>();
+  const width = cells[0]?.length ?? 0;
+  const visited = new Uint8Array(width * cells.length);
   const replacements = new Map<string, BeadColor>();
 
   for (const row of cells) {
     for (const cell of row) {
-      const key = cellKey(cell.x, cell.y);
+      const index = cell.y * width + cell.x;
 
-      if (cell.isEmpty || visited.has(key)) {
+      if (cell.isEmpty || visited[index] === 1) {
         continue;
       }
 
-      const component = collectComponent(cells, cell.x, cell.y, cell.colorId, visited);
+      const component = collectComponent(cells, cell.x, cell.y, cell.colorId, visited, width);
 
       if (component.length > threshold) {
         continue;
@@ -307,30 +308,35 @@ function collectComponent(
   startX: number,
   startY: number,
   colorId: string,
-  visited: Set<string>
+  visited: Uint8Array,
+  width: number
 ): Array<{ x: number; y: number }> {
-  const queue = [{ x: startX, y: startY }];
+  const startIndex = startY * width + startX;
+  const queue = [startIndex];
   const component: Array<{ x: number; y: number }> = [];
-  visited.add(cellKey(startX, startY));
+  visited[startIndex] = 1;
 
-  while (queue.length > 0) {
-    const current = queue.shift();
-
-    if (!current) continue;
-    component.push(current);
+  for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
+    const currentIndex = queue[queueIndex];
+    const currentY = Math.floor(currentIndex / width);
+    const currentX = currentIndex - currentY * width;
+    component.push({ x: currentX, y: currentY });
 
     for (const [x, y] of [
-      [current.x + 1, current.y],
-      [current.x - 1, current.y],
-      [current.x, current.y + 1],
-      [current.x, current.y - 1]
+      [currentX + 1, currentY],
+      [currentX - 1, currentY],
+      [currentX, currentY + 1],
+      [currentX, currentY - 1]
     ]) {
       const next = cells[y]?.[x];
-      const key = cellKey(x, y);
 
-      if (!next || next.colorId !== colorId || visited.has(key)) continue;
-      visited.add(key);
-      queue.push({ x, y });
+      if (!next || next.colorId !== colorId) continue;
+
+      const nextIndex = y * width + x;
+      if (visited[nextIndex] === 1) continue;
+
+      visited[nextIndex] = 1;
+      queue.push(nextIndex);
     }
   }
 

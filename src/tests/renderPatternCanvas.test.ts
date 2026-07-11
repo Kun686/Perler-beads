@@ -56,6 +56,17 @@ describe("renderPatternToCanvas", () => {
     expect(canvas.context.stroke).toHaveBeenCalledTimes(3);
     expect(vi.mocked(canvas.context.fillText).mock.calls.every(([label]) => label === "C20")).toBe(true);
   });
+
+  test("does not reset unchanged backing dimensions on repeated renders", () => {
+    const canvas = fakeCanvas();
+    const nextPattern = pattern(58, 58);
+
+    renderPatternToCanvas(canvas.element, nextPattern, options);
+    renderPatternToCanvas(canvas.element, nextPattern, options);
+
+    expect(canvas.widthAssignments).toEqual([1276]);
+    expect(canvas.heightAssignments).toEqual([1276]);
+  });
 });
 
 function pattern(width: number, height: number): BeadPattern {
@@ -81,6 +92,8 @@ function pattern(width: number, height: number): BeadPattern {
 }
 
 function fakeCanvas(input: { throwOnWidth?: boolean; context?: null } = {}) {
+  let width = 300;
+  let height = 150;
   const widthAssignments: number[] = [];
   const heightAssignments: number[] = [];
   const context = {
@@ -95,11 +108,14 @@ function fakeCanvas(input: { throwOnWidth?: boolean; context?: null } = {}) {
   } as unknown as CanvasRenderingContext2D;
   const element = {
     getContext: vi.fn(() => input.context === null ? null : context),
+    get width() { return width; },
     set width(value: number) {
       if (input.throwOnWidth) throw new Error("allocation failed");
+      width = value;
       widthAssignments.push(value);
     },
-    set height(value: number) { heightAssignments.push(value); }
+    get height() { return height; },
+    set height(value: number) { height = value; heightAssignments.push(value); }
   } as unknown as HTMLCanvasElement;
 
   return { element, context, widthAssignments, heightAssignments };

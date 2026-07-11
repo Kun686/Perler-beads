@@ -48,6 +48,9 @@ export function SettingsPanel({
   const canvasCells = Math.max(0, Math.floor(settings.width * settings.height));
   const boardColumns = settings.width > 0 ? Math.ceil(settings.width / settings.boardWidth) : 0;
   const boardRows = settings.height > 0 ? Math.ceil(settings.height / settings.boardHeight) : 0;
+  const cleanupZeroHelp = settings.imageMode === "cartoon"
+    ? "0 为自动（自适应）"
+    : "0 为关闭";
 
   function update(partial: Partial<GeneratorSettings>) {
     onChange({ ...settings, ...partial });
@@ -216,7 +219,7 @@ export function SettingsPanel({
         <div className="advanced-settings-body">
           <section className="control-group" aria-labelledby="crop-title">
             <h3 id="crop-title">裁剪方式</h3>
-            <div className="option-list">
+            <div className="option-list" role="radiogroup" aria-labelledby="crop-title">
               {[
                 ["cover", "居中裁剪"],
                 ["contain", "完整显示"],
@@ -225,6 +228,7 @@ export function SettingsPanel({
                 <label key={value}>
                   <input
                     type="radio"
+                    name="crop-mode"
                     checked={settings.cropMode === value}
                     onChange={() => update({ cropMode: value as GeneratorSettings["cropMode"] })}
                   />
@@ -248,7 +252,7 @@ export function SettingsPanel({
               />
               <output>{settings.smallColorMergeCount}</output>
             </label>
-            <p className="control-help">0 为自动；仅合并数量很少、视觉接近或分散成孤点的色号。</p>
+            <p className="control-help">{cleanupZeroHelp}；仅合并数量很少、视觉接近或分散成孤点的色号。</p>
 
             <label className="range-field">
               <span>清理包围杂点</span>
@@ -262,7 +266,7 @@ export function SettingsPanel({
               />
               <output>{settings.isolatedCleanupCount}</output>
             </label>
-            <p className="control-help">0 为自动；只处理被同一邻色明显包围的小区域。</p>
+            <p className="control-help">{cleanupZeroHelp}；只处理被同一邻色明显包围的小区域。</p>
           </section>
 
           <section className="control-group" aria-labelledby="display-title">

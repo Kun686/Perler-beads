@@ -15,12 +15,15 @@ export function downloadMaterialsCsv(pattern: BeadPattern): void {
     type: "text/csv;charset=utf-8"
   });
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
 
-  link.href = url;
-  link.download = `bead-materials-${pattern.width}x${pattern.height}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `bead-materials-${pattern.width}x${pattern.height}.csv`;
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function getSortedPaletteRows(pattern: BeadPattern) {

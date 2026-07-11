@@ -77,7 +77,46 @@ function parsePng(bytes: Uint8Array): ImageDimensions | null {
   }
 
   const view = viewOf(bytes);
+  const bitDepth = bytes[24];
+  const colorType = bytes[25];
+  const storedCrc = view.getUint32(29);
+
+  if (
+    !isLegalPngDepth(bitDepth, colorType) ||
+    bytes[26] !== 0 ||
+    bytes[27] !== 0 ||
+    (bytes[28] !== 0 && bytes[28] !== 1) ||
+    crc32(bytes, 12, 29) !== storedCrc
+  ) {
+    return null;
+  }
+
   return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
+function isLegalPngDepth(bitDepth: number, colorType: number): boolean {
+  const allowedDepths: Record<number, readonly number[]> = {
+    0: [1, 2, 4, 8, 16],
+    2: [8, 16],
+    3: [1, 2, 4, 8],
+    4: [8, 16],
+    6: [8, 16]
+  };
+
+  return allowedDepths[colorType]?.includes(bitDepth) === true;
+}
+
+function crc32(bytes: Uint8Array, start: number, end: number): number {
+  let crc = 0xffffffff;
+
+  for (let index = start; index < end; index += 1) {
+    crc ^= bytes[index];
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xedb88320 : 0);
+    }
+  }
+
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 function parseJpeg(bytes: Uint8Array): ImageDimensions | null {
@@ -121,8 +160,15 @@ function parseJpeg(bytes: Uint8Array): ImageDimensions | null {
 
     if (isStartOfFrame(marker)) {
       if (segmentLength < 8) return null;
+      const precision = bytes[offset + 2];
       const componentCount = bytes[offset + 7];
-      if (componentCount === 0 || segmentLength !== 8 + 3 * componentCount) {
+      if (
+        !isLegalJpegPrecision(marker, precision) ||
+        componentCount === 0 ||
+        (isProgressiveStartOfFrame(marker) && componentCount > 4) ||
+        segmentLength !== 8 + 3 * componentCount ||
+        !hasLegalJpegComponents(bytes, offset + 8, componentCount, marker)
+      ) {
         return null;
       }
       return {
@@ -135,6 +181,53 @@ function parseJpeg(bytes: Uint8Array): ImageDimensions | null {
   }
 
   return null;
+}
+
+function isLegalJpegPrecision(marker: number, precision: number): boolean {
+  if (marker === 0xc0) {
+    return precision === 8;
+  }
+
+  if (isLosslessStartOfFrame(marker)) {
+    return precision >= 2 && precision <= 16;
+  }
+
+  return precision === 8 || precision === 12;
+}
+
+function hasLegalJpegComponents(
+  bytes: Uint8Array,
+  offset: number,
+  componentCount: number,
+  marker: number
+): boolean {
+  const componentIds = new Set<number>();
+  const lossless = isLosslessStartOfFrame(marker);
+
+  for (let index = 0; index < componentCount; index += 1) {
+    const componentOffset = offset + index * 3;
+    const componentId = bytes[componentOffset];
+    const sampling = bytes[componentOffset + 1];
+    const horizontalSampling = sampling >>> 4;
+    const verticalSampling = sampling & 0x0f;
+    const tableSelector = bytes[componentOffset + 2];
+
+    if (
+      componentIds.has(componentId) ||
+      horizontalSampling < 1 ||
+      horizontalSampling > 4 ||
+      verticalSampling < 1 ||
+      verticalSampling > 4 ||
+      tableSelector > 3 ||
+      (lossless && tableSelector !== 0)
+    ) {
+      return false;
+    }
+
+    componentIds.add(componentId);
+  }
+
+  return true;
 }
 
 function parseWebp(bytes: Uint8Array): ImageDimensions | null {
@@ -153,19 +246,38 @@ function parseWebp(bytes: Uint8Array): ImageDimensions | null {
   const chunkLength = view.getUint32(16, true);
   const paddedChunkLength = chunkLength + (chunkLength & 1);
   if (20 + paddedChunkLength > riffEnd) return null;
+  if ((chunkLength & 1) === 1 && bytes[20 + chunkLength] !== 0) return null;
 
   if (matchesAscii(bytes, 12, "VP8X")) {
-    if (chunkLength !== 10) return null;
-    return {
+    if (
+      chunkLength !== 10 ||
+      (bytes[20] & 0xc1) !== 0 ||
+      bytes[21] !== 0 ||
+      bytes[22] !== 0 ||
+      bytes[23] !== 0
+    ) {
+      return null;
+    }
+    const dimensions = {
       width: readUint24(bytes, 24) + 1,
       height: readUint24(bytes, 27) + 1
     };
+    return dimensions.width * dimensions.height <= 0xffffffff ? dimensions : null;
   }
 
   if (matchesAscii(bytes, 12, "VP8 ")) {
+    const frameTag = bytes[20] | (bytes[21] << 8) | (bytes[22] << 16);
+    const frameType = frameTag & 1;
+    const version = (frameTag >>> 1) & 0x07;
+    const showFrame = (frameTag >>> 4) & 1;
+    const firstPartitionSize = frameTag >>> 5;
+
     if (
       chunkLength < 10 ||
-      (bytes[20] & 1) !== 0 ||
+      frameType !== 0 ||
+      version > 3 ||
+      showFrame !== 1 ||
+      firstPartitionSize > chunkLength - 10 ||
       !matches(bytes, 23, [0x9d, 0x01, 0x2a])
     ) {
       return null;
@@ -209,6 +321,14 @@ function readUint24(bytes: Uint8Array, offset: number): number {
 
 function isStartOfFrame(marker: number): boolean {
   return marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
+}
+
+function isProgressiveStartOfFrame(marker: number): boolean {
+  return [0xc2, 0xc6, 0xca, 0xce].includes(marker);
+}
+
+function isLosslessStartOfFrame(marker: number): boolean {
+  return [0xc3, 0xc7, 0xcb, 0xcf].includes(marker);
 }
 
 function hasValidDimensions({ width, height }: ImageDimensions): boolean {

@@ -128,6 +128,27 @@ describe("generatePattern", () => {
     expect(enabled.cells[1][1].colorId).toBe("white");
   });
 
+  test("checks a uniform 300 x 300 photo component without shifting a queue", () => {
+    const imageData = createImageData(300, 300, () => [245, 35, 55]);
+    const { result: pattern, shiftCount } = countArrayShifts(() =>
+      generatePattern(imageData, {
+        ...settings,
+        width: 300,
+        height: 300,
+        imageMode: "photo",
+        backgroundMode: "preserve",
+        maxColors: 1,
+        smallColorMergeCount: 0,
+        isolatedCleanupCount: 1
+      }, palette)
+    );
+
+    expect(shiftCount).toBe(0);
+    expect(pattern.totalBeads).toBe(90_000);
+    expect(pattern.emptyCells).toBe(0);
+    expect(pattern.colorCounts).toEqual({ red: 90_000 });
+  }, 10_000);
+
   test("rejects mismatched ImageData dimensions", () => {
     const imageData = createImageData(1, 1, () => [255, 255, 255]);
 
@@ -161,4 +182,19 @@ function createImageData(
     height,
     colorSpace: "srgb" as PredefinedColorSpace
   };
+}
+
+function countArrayShifts<T>(run: () => T): { result: T; shiftCount: number } {
+  const originalShift = Array.prototype.shift;
+  let shiftCount = 0;
+  Array.prototype.shift = function countedShift<Item>(this: Item[]): Item | undefined {
+    shiftCount += 1;
+    return originalShift.call(this) as Item | undefined;
+  };
+
+  try {
+    return { result: run(), shiftCount };
+  } finally {
+    Array.prototype.shift = originalShift;
+  }
 }

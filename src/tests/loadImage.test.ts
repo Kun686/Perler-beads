@@ -76,12 +76,31 @@ describe("loadImageFromFile", () => {
   test.each([
     ["PNG with a zero IHDR length", pngWithIhdrLength(20, 20, 0), "image/png"],
     ["PNG truncated before the complete IHDR chunk", png(20, 20).slice(0, 32), "image/png"],
+    ["PNG with an illegal depth and color-type pair", pngWithHeaderByte(20, 20, 24, 4), "image/png"],
+    ["PNG with a reserved color type", pngWithHeaderByte(20, 20, 25, 1), "image/png"],
+    ["PNG with an unknown compression method", pngWithHeaderByte(20, 20, 26, 1), "image/png"],
+    ["PNG with an unknown filter method", pngWithHeaderByte(20, 20, 27, 1), "image/png"],
+    ["PNG with an unknown interlace method", pngWithHeaderByte(20, 20, 28, 2), "image/png"],
+    ["PNG with a mismatched IHDR CRC", pngWithBadIhdrCrc(20, 20), "image/png"],
     ["JPEG with an incomplete SOF component field", jpegWithShortSof(20, 20), "image/jpeg"],
     ["JPEG with inconsistent SOF component records", jpegWithComponentMismatch(20, 20), "image/jpeg"],
     ["JPEG with a missing marker prefix", jpegWithBareSofMarker(20, 20), "image/jpeg"],
+    ["JPEG baseline SOF with 12-bit precision", jpegWithByte(20, 20, 12, 12), "image/jpeg"],
+    ["JPEG SOF with zero components", jpegWithByte(20, 20, 17, 0), "image/jpeg"],
+    ["JPEG SOF with duplicate component IDs", jpegWithDuplicateComponentIds(20, 20), "image/jpeg"],
+    ["JPEG SOF with a zero horizontal sampling factor", jpegWithByte(20, 20, 19, 0x01), "image/jpeg"],
+    ["JPEG SOF with an out-of-range sampling factor", jpegWithByte(20, 20, 19, 0x51), "image/jpeg"],
+    ["JPEG SOF with an out-of-range quantization table", jpegWithByte(20, 20, 20, 4), "image/jpeg"],
     ["WebP with a RIFF size past EOF", webpWithRiffSizePastEof(20, 20), "image/webp"],
     ["WebP with a missing odd-chunk padding byte", webpVp8lMissingPadding(20, 20), "image/webp"],
+    ["WebP with a nonzero odd-chunk padding byte", webpVp8lInvalidPadding(20, 20), "image/webp"],
+    ["WebP VP8X with reserved flag bits", webpVp8xReservedFlag(20, 20), "image/webp"],
+    ["WebP VP8X with reserved payload bytes", webpVp8xReservedPayload(20, 20), "image/webp"],
     ["WebP VP8 inter frame", webpVp8InterFrame(20, 20), "image/webp"],
+    ["WebP VP8 with an undefined version", webpVp8InvalidVersion(20, 20), "image/webp"],
+    ["WebP VP8 hidden frame", webpVp8HiddenFrame(20, 20), "image/webp"],
+    ["WebP VP8 with a partition past the chunk", webpVp8PartitionPastChunk(20, 20), "image/webp"],
+    ["WebP VP8 with a bad start code", webpVp8BadStartCode(20, 20), "image/webp"],
     ["WebP VP8L with a nonzero version", webpVp8lInvalidVersion(20, 20), "image/webp"]
   ])("rejects malformed %s before browser decode", async (_label, bytes, type) => {
     await expectRejectedBeforeDecode(bytes, type);
@@ -123,6 +142,26 @@ function png(width: number, height: number): Uint8Array {
   bytes.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
   new DataView(bytes.buffer).setUint32(16, width);
   new DataView(bytes.buffer).setUint32(20, height);
+  bytes.set([8, 6, 0, 0, 0], 24);
+  writePngIhdrCrc(bytes);
+  return bytes;
+}
+
+function pngWithHeaderByte(
+  width: number,
+  height: number,
+  offset: number,
+  value: number
+): Uint8Array {
+  const bytes = png(width, height);
+  bytes[offset] = value;
+  writePngIhdrCrc(bytes);
+  return bytes;
+}
+
+function pngWithBadIhdrCrc(width: number, height: number): Uint8Array {
+  const bytes = png(width, height);
+  bytes[32] ^= 1;
   return bytes;
 }
 
@@ -132,15 +171,38 @@ function pngWithIhdrLength(width: number, height: number, length: number): Uint8
   return bytes;
 }
 
-function jpeg(width: number, height: number): Uint8Array {
+type JpegComponent = { id: number; sampling: number; table: number };
+
+function jpeg(
+  width: number,
+  height: number,
+  components: JpegComponent[] = [{ id: 1, sampling: 0x11, table: 0 }]
+): Uint8Array {
+  const segmentLength = 8 + components.length * 3;
   return new Uint8Array([
     0xff, 0xd8,
     0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
-    0xff, 0xc0, 0x00, 0x0b, 0x08,
+    0xff, 0xc0, (segmentLength >>> 8) & 0xff, segmentLength & 0xff, 0x08,
     (height >>> 8) & 0xff, height & 0xff,
     (width >>> 8) & 0xff, width & 0xff,
-    0x01, 0x01, 0x11, 0x00
+    components.length,
+    ...components.flatMap(({ id, sampling, table }) => [id, sampling, table])
   ]);
+}
+
+function jpegWithByte(width: number, height: number, offset: number, value: number): Uint8Array {
+  const bytes = jpeg(width, height);
+  bytes[offset] = value;
+  return bytes;
+}
+
+function jpegWithDuplicateComponentIds(width: number, height: number): Uint8Array {
+  const bytes = jpeg(width, height, [
+    { id: 1, sampling: 0x11, table: 0 },
+    { id: 2, sampling: 0x11, table: 1 }
+  ]);
+  bytes[21] = 1;
+  return bytes;
 }
 
 function jpegWithShortSof(width: number, height: number): Uint8Array {
@@ -177,7 +239,7 @@ function webpVp8x(width: number, height: number): Uint8Array {
 
 function webpVp8(width: number, height: number): Uint8Array {
   const payload = new Uint8Array(10);
-  payload.set([0, 0, 0, 0x9d, 0x01, 0x2a], 0);
+  payload.set([0x10, 0, 0, 0x9d, 0x01, 0x2a], 0);
   new DataView(payload.buffer).setUint16(6, width, true);
   new DataView(payload.buffer).setUint16(8, height, true);
   return webpChunk("VP8 ", payload);
@@ -186,6 +248,30 @@ function webpVp8(width: number, height: number): Uint8Array {
 function webpVp8InterFrame(width: number, height: number): Uint8Array {
   const bytes = webpVp8(width, height);
   bytes[20] |= 1;
+  return bytes;
+}
+
+function webpVp8InvalidVersion(width: number, height: number): Uint8Array {
+  const bytes = webpVp8(width, height);
+  bytes[20] |= 0x08;
+  return bytes;
+}
+
+function webpVp8HiddenFrame(width: number, height: number): Uint8Array {
+  const bytes = webpVp8(width, height);
+  bytes[20] &= ~0x10;
+  return bytes;
+}
+
+function webpVp8PartitionPastChunk(width: number, height: number): Uint8Array {
+  const bytes = webpVp8(width, height);
+  bytes[20] |= 0x20;
+  return bytes;
+}
+
+function webpVp8BadStartCode(width: number, height: number): Uint8Array {
+  const bytes = webpVp8(width, height);
+  bytes[23] ^= 1;
   return bytes;
 }
 
@@ -209,6 +295,24 @@ function webpVp8lInvalidVersion(width: number, height: number): Uint8Array {
 function webpVp8lMissingPadding(width: number, height: number): Uint8Array {
   const bytes = webpVp8l(width, height).slice(0, -1);
   new DataView(bytes.buffer).setUint32(4, bytes.length - 8, true);
+  return bytes;
+}
+
+function webpVp8lInvalidPadding(width: number, height: number): Uint8Array {
+  const bytes = webpVp8l(width, height);
+  bytes[bytes.length - 1] = 1;
+  return bytes;
+}
+
+function webpVp8xReservedFlag(width: number, height: number): Uint8Array {
+  const bytes = webpVp8x(width, height);
+  bytes[20] = 0x80;
+  return bytes;
+}
+
+function webpVp8xReservedPayload(width: number, height: number): Uint8Array {
+  const bytes = webpVp8x(width, height);
+  bytes[21] = 1;
   return bytes;
 }
 
@@ -240,6 +344,20 @@ function writeAscii(bytes: Uint8Array, offset: number, value: string): void {
   for (let index = 0; index < value.length; index += 1) {
     bytes[offset + index] = value.charCodeAt(index);
   }
+}
+
+function writePngIhdrCrc(bytes: Uint8Array): void {
+  let crc = 0xffffffff;
+
+  for (let index = 12; index <= 28; index += 1) {
+    crc ^= bytes[index];
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xedb88320 : 0);
+    }
+  }
+
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    .setUint32(29, (crc ^ 0xffffffff) >>> 0);
 }
 
 async function expectRejectedBeforeDecode(bytes: Uint8Array, type: string): Promise<void> {

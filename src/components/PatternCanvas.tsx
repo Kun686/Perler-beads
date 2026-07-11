@@ -1,5 +1,8 @@
 import { useEffect, useRef, type PointerEvent } from "react";
-import { renderPatternToCanvas } from "../lib/export/renderPatternCanvas";
+import {
+  renderPatternChangesToCanvas,
+  renderPatternToCanvas
+} from "../lib/export/renderPatternCanvas";
 import { createPreviewRenderOptions } from "../lib/export/patternRenderPresets";
 import { fitCanvasCellSize } from "../lib/export/canvasSizing";
 import {
@@ -32,6 +35,11 @@ type ActivePointer = {
   groupId: number | null;
 };
 
+type RenderSnapshot = {
+  pattern: BeadPattern;
+  key: string;
+};
+
 export function PatternCanvas({
   pattern,
   showGrid,
@@ -47,6 +55,11 @@ export function PatternCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activePointerRef = useRef<ActivePointer | null>(null);
   const previousCellRef = useRef<GridPoint | null>(null);
+  const pendingCellsRef = useRef<GridPoint[]>([]);
+  const animationFrameRef = useRef<number | null>(null);
+  const renderSnapshotRef = useRef<RenderSnapshot | null>(null);
+  const onCellActionRef = useRef(onCellAction);
+  onCellActionRef.current = onCellAction;
   const onStrokeEndRef = useRef(onStrokeEnd);
   onStrokeEndRef.current = onStrokeEnd;
   const displayCellSize =
@@ -60,6 +73,13 @@ export function PatternCanvas({
   useEffect(() => {
     return () => {
       const activePointer = activePointerRef.current;
+
+      if (activePointer) {
+        flushPendingCellActions(activePointer);
+      } else {
+        cancelPendingFrame();
+        pendingCellsRef.current = [];
+      }
 
       activePointerRef.current = null;
       previousCellRef.current = null;
@@ -77,13 +97,30 @@ export function PatternCanvas({
       return;
     }
 
-    renderPatternToCanvas(canvas, pattern, createPreviewRenderOptions({
+    const options = createPreviewRenderOptions({
       cellSize: renderCellSize,
       mode,
       showGrid,
       showColorCode,
       visibleColorId
-    }));
+    });
+    const renderKey = [
+      options.cellSize,
+      options.showGrid,
+      options.showColorCode,
+      options.showBoardLines,
+      options.showBoardLabels ?? true,
+      options.visibleColorId ?? ""
+    ].join("|");
+    const previous = renderSnapshotRef.current;
+
+    if (previous && previous.key === renderKey) {
+      renderPatternChangesToCanvas(canvas, previous.pattern, pattern, options);
+    } else {
+      renderPatternToCanvas(canvas, pattern, options);
+    }
+
+    renderSnapshotRef.current = { pattern, key: renderKey };
   }, [mode, pattern, renderCellSize, showColorCode, showGrid, visibleColorId]);
 
   function runInitialCellAction(
@@ -97,7 +134,7 @@ export function PatternCanvas({
     }
 
     previousCellRef.current = cell;
-    onCellAction([cell], activePointer.tool, activePointer.groupId);
+    onCellActionRef.current([cell], activePointer.tool, activePointer.groupId);
   }
 
   function runDragCellActions(
@@ -117,18 +154,66 @@ export function PatternCanvas({
 
     const segment = interpolateGridLine(previousCell, currentCell);
 
-    onCellAction(segment.slice(1), activePointer.tool, activePointer.groupId);
-
+    queueCellActions(segment.slice(1), activePointer);
     previousCellRef.current = currentCell;
   }
 
-  function resetStroke(event: PointerEvent<HTMLCanvasElement>, releaseCapture: boolean) {
+  function queueCellActions(cells: readonly GridPoint[], activePointer: ActivePointer) {
+    pendingCellsRef.current.push(...cells);
+
+    if (animationFrameRef.current !== null) {
+      return;
+    }
+
+    animationFrameRef.current = requestAnimationFrame(() => {
+      animationFrameRef.current = null;
+      const currentPointer = activePointerRef.current;
+
+      if (currentPointer === activePointer) {
+        flushPendingCellActions(activePointer);
+      }
+    });
+  }
+
+  function flushPendingCellActions(activePointer: ActivePointer) {
+    cancelPendingFrame();
+    const cells = pendingCellsRef.current;
+    pendingCellsRef.current = [];
+
+    if (cells.length > 0) {
+      onCellActionRef.current(cells, activePointer.tool, activePointer.groupId);
+    }
+  }
+
+  function cancelPendingFrame() {
+    if (animationFrameRef.current === null) {
+      return;
+    }
+
+    cancelAnimationFrame(animationFrameRef.current);
+    animationFrameRef.current = null;
+  }
+
+  function resetStroke(
+    event: PointerEvent<HTMLCanvasElement>,
+    releaseCapture: boolean,
+    includeReleaseCoordinate: boolean
+  ) {
     const activePointer = activePointerRef.current;
 
     if (!activePointer || activePointer.pointerId !== event.pointerId) {
       return;
     }
 
+    if (
+      includeReleaseCoordinate &&
+      (activePointer.tool === "paint" || activePointer.tool === "erase")
+    ) {
+      event.preventDefault();
+      runDragCellActions(event, activePointer);
+    }
+
+    flushPendingCellActions(activePointer);
     activePointerRef.current = null;
     previousCellRef.current = null;
 
@@ -178,6 +263,8 @@ export function PatternCanvas({
           : null;
         const activePointer = { pointerId: event.pointerId, tool: activeTool, groupId };
 
+        cancelPendingFrame();
+        pendingCellsRef.current = [];
         activePointerRef.current = activePointer;
         previousCellRef.current = null;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -197,9 +284,9 @@ export function PatternCanvas({
         event.preventDefault();
         runDragCellActions(event, activePointer);
       }}
-      onPointerUp={(event) => resetStroke(event, true)}
-      onPointerCancel={(event) => resetStroke(event, true)}
-      onLostPointerCapture={(event) => resetStroke(event, false)}
+      onPointerUp={(event) => resetStroke(event, true, true)}
+      onPointerCancel={(event) => resetStroke(event, true, false)}
+      onLostPointerCapture={(event) => resetStroke(event, false, false)}
       onPointerLeave={() => undefined}
       aria-label={`${pattern.width} x ${pattern.height} 拼豆图纸`}
     />

@@ -1,8 +1,11 @@
 import { StrictMode, act } from "react";
 import TestRenderer from "react-test-renderer";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PatternCanvas } from "../components/PatternCanvas";
-import { renderPatternToCanvas } from "../lib/export/renderPatternCanvas";
+import {
+  renderPatternChangesToCanvas,
+  renderPatternToCanvas
+} from "../lib/export/renderPatternCanvas";
 import type { BeadPattern } from "../types/pattern";
 import type { PatternTool } from "../types/tools";
 import { paintPatternCells } from "../lib/beads/editPattern";
@@ -13,13 +16,23 @@ import {
   undoPatternEdit
 } from "../lib/history/patternHistory";
 
-vi.mock("../lib/export/renderPatternCanvas", () => ({ renderPatternToCanvas: vi.fn() }));
+vi.mock("../lib/export/renderPatternCanvas", () => ({
+  renderPatternToCanvas: vi.fn(),
+  renderPatternChangesToCanvas: vi.fn()
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 beforeEach(() => {
   vi.mocked(renderPatternToCanvas).mockClear();
+  vi.mocked(renderPatternChangesToCanvas).mockClear();
+  installAnimationFrameHarness();
   suppressRendererDeprecation();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("PatternCanvas pointer strokes", () => {
@@ -34,15 +47,67 @@ describe("PatternCanvas pointer strokes", () => {
       canvas.props.onPointerMove(pointer(canvasNode, 4, 2));
       canvas.props.onPointerLeave(pointer(canvasNode, 4, 2));
       canvas.props.onPointerMove(pointer(canvasNode, 4, 4));
+      flushAnimationFrame();
     });
 
     const groupId = onCellAction.mock.calls[0][2];
     expect(groupId).toEqual(expect.any(Number));
-    expect(onCellAction.mock.calls).toEqual([
-      [[{ x: 0, y: 0 }], "paint", groupId],
-      [[{ x: 1, y: 0 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 2 }], "paint", groupId],
-      [[{ x: 4, y: 3 }, { x: 4, y: 4 }], "paint", groupId]
+    expect(flattenActionCells(onCellAction)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 2 },
+      { x: 4, y: 3 }, { x: 4, y: 4 }
     ]);
+    expect(onCellAction.mock.calls.every(([, tool, nextGroupId]) =>
+      tool === "paint" && nextGroupId === groupId
+    )).toBe(true);
+  });
+
+  test.each(["paint", "erase"] as const)(
+    "flushes the final %s segment from pointerup before closing the group",
+    async (tool) => {
+      const onCellAction = vi.fn();
+      const onStrokeEnd = vi.fn();
+      const { renderer, canvasNode } = await renderCanvas(
+        tool, onCellAction, pattern(), onStrokeEnd
+      );
+      const canvas = renderer.root.findByType("canvas");
+
+      await act(async () => {
+        canvas.props.onPointerDown(pointer(canvasNode, 0, 0));
+        canvas.props.onPointerMove(pointer(canvasNode, 2, 0));
+        canvas.props.onPointerUp(pointer(canvasNode, 4, 0));
+      });
+
+      const groupId = onCellAction.mock.calls[0][2];
+      expect(flattenActionCells(onCellAction)).toEqual([
+        { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 },
+        { x: 3, y: 0 }, { x: 4, y: 0 }
+      ]);
+      expect(onStrokeEnd).toHaveBeenCalledOnce();
+      expect(onStrokeEnd).toHaveBeenCalledWith(groupId);
+      expect(onCellAction.mock.invocationCallOrder.at(-1))
+        .toBeLessThan(onStrokeEnd.mock.invocationCallOrder[0]);
+    }
+  );
+
+  test("coalesces many pointer segments into one live frame update", async () => {
+    const onCellAction = vi.fn();
+    const { renderer, canvasNode } = await renderCanvas("paint", onCellAction);
+    const canvas = renderer.root.findByType("canvas");
+
+    await act(async () => {
+      canvas.props.onPointerDown(pointer(canvasNode, 0, 0));
+      for (let index = 0; index < 100; index += 1) {
+        canvas.props.onPointerMove(pointer(canvasNode, index % 2 === 0 ? 4 : 0, 4));
+      }
+    });
+
+    expect(onCellAction).toHaveBeenCalledOnce();
+
+    await act(async () => flushAnimationFrame());
+
+    expect(onCellAction).toHaveBeenCalledTimes(2);
+    expect(onCellAction.mock.calls[1][0].length).toBeGreaterThan(100);
   });
 
   test("resets a stroke on pointer cancel", async () => {
@@ -314,4 +379,37 @@ function suppressRendererDeprecation(): void {
     if (args[0] === "react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer") return;
     original(...args);
   });
+}
+
+function flattenActionCells(onCellAction: ReturnType<typeof vi.fn>) {
+  return onCellAction.mock.calls.flatMap(([cells]) => cells);
+}
+
+let animationFrames = new Map<number, FrameRequestCallback>();
+let nextAnimationFrameId = 1;
+
+function installAnimationFrameHarness(): void {
+  animationFrames = new Map();
+  nextAnimationFrameId = 1;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const frameId = nextAnimationFrameId++;
+    animationFrames.set(frameId, callback);
+    return frameId;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (frameId: number) => {
+    animationFrames.delete(frameId);
+  });
+}
+
+function flushAnimationFrame(): void {
+  const frame = animationFrames.entries().next().value as
+    | [number, FrameRequestCallback]
+    | undefined;
+
+  if (!frame) {
+    return;
+  }
+
+  animationFrames.delete(frame[0]);
+  frame[1](performance.now());
 }

@@ -63,41 +63,44 @@ export function floodErasePatternColor(pattern: BeadPattern, x: number, y: numbe
   }
 
   const targetColorId = start.colorId;
-  const visited = new Set<string>();
-  const cellsToErase = new Set<string>();
-  const queue: Array<[number, number]> = [[x, y]];
+  const visited = new Uint8Array(pattern.width * pattern.height);
+  const startIndex = y * pattern.width + x;
+  const queue = [startIndex];
+  visited[startIndex] = 1;
 
-  while (queue.length > 0) {
-    const [currentX, currentY] = queue.shift() ?? [0, 0];
-    const key = cellKey(currentX, currentY);
+  for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
+    const currentIndex = queue[queueIndex];
+    const currentY = Math.floor(currentIndex / pattern.width);
+    const currentX = currentIndex - currentY * pattern.width;
 
-    if (visited.has(key) || !isInsidePattern(pattern, currentX, currentY)) {
-      continue;
-    }
-
-    visited.add(key);
-
-    const cell = pattern.cells[currentY][currentX];
-
-    if (isCellEmpty(cell) || cell.colorId !== targetColorId) {
-      continue;
-    }
-
-    cellsToErase.add(key);
-    queue.push(
+    for (const [nextX, nextY] of [
       [currentX + 1, currentY],
       [currentX - 1, currentY],
       [currentX, currentY + 1],
       [currentX, currentY - 1]
-    );
-  }
+    ]) {
+      if (!isInsidePattern(pattern, nextX, nextY)) {
+        continue;
+      }
 
-  if (cellsToErase.size === 0) {
-    return pattern;
+      const nextIndex = nextY * pattern.width + nextX;
+      const nextCell = pattern.cells[nextY][nextX];
+
+      if (
+        visited[nextIndex] === 1 ||
+        isCellEmpty(nextCell) ||
+        nextCell.colorId !== targetColorId
+      ) {
+        continue;
+      }
+
+      visited[nextIndex] = 1;
+      queue.push(nextIndex);
+    }
   }
 
   return rebuildPattern(pattern, (cell) =>
-    cellsToErase.has(cellKey(cell.x, cell.y)) ? emptyCell(cell) : cell
+    visited[cell.y * pattern.width + cell.x] === 1 ? emptyCell(cell) : cell
   );
 }
 

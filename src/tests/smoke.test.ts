@@ -10,6 +10,10 @@ const { readFileSync } = await import(/* @vite-ignore */ nodeFsSpecifier) as {
   readFileSync: (path: URL, encoding: "utf8") => string;
 };
 const appCssSource = readFileSync(new URL("../app/App.css", import.meta.url), "utf8");
+const readmeSource = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+const packageLock = JSON.parse(
+  readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8")
+) as { packages: { "": { engines?: { node?: string } } } };
 
 describe("project setup", () => {
   test("runs vitest", () => {
@@ -20,6 +24,17 @@ describe("project setup", () => {
     expect(packageJson.scripts.typecheck).toBe(
       "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"
     );
+  });
+
+  test("pins and documents the locked toolchain Node requirement", () => {
+    const manifest = packageJson as typeof packageJson & {
+      engines?: { node?: string };
+    };
+    const requiredNode = "^20.19.0 || >=22.12.0";
+
+    expect(manifest.engines?.node).toBe(requiredNode);
+    expect(packageLock.packages[""].engines?.node).toBe(requiredNode);
+    expect(readmeSource).toContain(`Node.js \`${requiredNode}\``);
   });
 
   test("defines explainable four-mode background controls", () => {

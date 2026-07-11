@@ -18,7 +18,7 @@
 
 ## 本地运行
 
-需要 Node.js 和 npm。在项目目录执行：
+需要 Node.js `^20.19.0 || >=22.12.0` 和 npm。在项目目录执行：
 
 ```bash
 npm install

@@ -80,6 +80,21 @@ function countCells(cells: PatternCell[][]): Record<string, number> {
   return counts;
 }
 
+function countArrayShifts<T>(run: () => T): { result: T; shiftCount: number } {
+  const originalShift = Array.prototype.shift;
+  let shiftCount = 0;
+  Array.prototype.shift = function countedShift<Item>(this: Item[]): Item | undefined {
+    shiftCount += 1;
+    return originalShift.call(this) as Item | undefined;
+  };
+
+  try {
+    return { result: run(), shiftCount };
+  } finally {
+    Array.prototype.shift = originalShift;
+  }
+}
+
 describe("editPattern", () => {
   test("replaces one color with another and merges counts", () => {
     const pattern = patternFromRows([
@@ -119,6 +134,22 @@ describe("editPattern", () => {
     expect(next.cells[0][1].colorId).toBe(EMPTY_CELL_COLOR_ID);
     expect(next.cells[2][1].colorId).toBe("red");
   });
+
+  test("flood erases a uniform 300 x 300 region without shifting a queue", () => {
+    const largePattern = patternFromRows(
+      Array.from({ length: 300 }, () => Array.from({ length: 300 }, () => red))
+    );
+    const { result: next, shiftCount } = countArrayShifts(() =>
+      floodErasePatternColor(largePattern, 150, 150)
+    );
+
+    expect(shiftCount).toBe(0);
+    expect(next.totalBeads).toBe(0);
+    expect(next.emptyCells).toBe(90_000);
+    expect(next.colorCounts).toEqual({});
+    expect(next.cells[0][0].colorId).toBe(EMPTY_CELL_COLOR_ID);
+    expect(next.cells[299][299].colorId).toBe(EMPTY_CELL_COLOR_ID);
+  }, 10_000);
 
   test("mirrors the pattern horizontally and updates cell coordinates", () => {
     const pattern = patternFromRows([
