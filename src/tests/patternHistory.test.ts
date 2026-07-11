@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   applyPatternEdit,
   createPatternHistory,
+  finishPatternEditGroup,
   redoPatternEdit,
   replacePatternBaseline,
   resetPatternEdits,
@@ -55,6 +56,20 @@ describe("pattern history", () => {
     expect(next.present).toBe(nextBaseline);
     expect(next.past).toEqual([]);
     expect(next.future).toEqual([]);
+  });
+
+  test("groups live segment updates from one stroke into one undo entry", () => {
+    const baseline = pattern("baseline");
+    const firstSegment = pattern("first-segment");
+    const secondSegment = pattern("second-segment");
+    const first = applyPatternEdit(createPatternHistory(baseline), firstSegment, 17);
+    const second = applyPatternEdit(first, secondSegment, 17);
+    const finished = finishPatternEditGroup(second, 17);
+
+    expect(first.present).toBe(firstSegment);
+    expect(second.present).toBe(secondSegment);
+    expect(second.past).toEqual([baseline]);
+    expect(undoPatternEdit(finished).present).toBe(baseline);
   });
 });
 

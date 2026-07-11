@@ -18,7 +18,8 @@ beforeEach(() => {
 describe("PatternCanvas pointer strokes", () => {
   test("paints every interpolated cell and continues after pointer leave", async () => {
     const onCellAction = vi.fn();
-    const { renderer, canvasNode } = await renderCanvas("paint", onCellAction);
+    const onStrokeEnd = vi.fn();
+    const { renderer, canvasNode } = await renderCanvas("paint", onCellAction, pattern(), onStrokeEnd);
     const canvas = renderer.root.findByType("canvas");
 
     await act(async () => {
@@ -28,14 +29,19 @@ describe("PatternCanvas pointer strokes", () => {
       canvas.props.onPointerMove(pointer(canvasNode, 4, 4));
     });
 
+    const groupId = onCellAction.mock.calls[0][2];
+    expect(groupId).toEqual(expect.any(Number));
     expect(onCellAction.mock.calls).toEqual([
-      [0, 0], [1, 0], [2, 1], [3, 1], [4, 2], [4, 3], [4, 4]
+      [[{ x: 0, y: 0 }], "paint", groupId],
+      [[{ x: 1, y: 0 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 2 }], "paint", groupId],
+      [[{ x: 4, y: 3 }, { x: 4, y: 4 }], "paint", groupId]
     ]);
   });
 
   test("resets a stroke on pointer cancel", async () => {
     const onCellAction = vi.fn();
-    const { renderer, canvasNode } = await renderCanvas("erase", onCellAction);
+    const onStrokeEnd = vi.fn();
+    const { renderer, canvasNode } = await renderCanvas("erase", onCellAction, pattern(), onStrokeEnd);
     const canvas = renderer.root.findByType("canvas");
 
     await act(async () => {
@@ -44,7 +50,9 @@ describe("PatternCanvas pointer strokes", () => {
       canvas.props.onPointerMove(pointer(canvasNode, 3, 1));
     });
 
-    expect(onCellAction.mock.calls).toEqual([[1, 1]]);
+    const groupId = onCellAction.mock.calls[0][2];
+    expect(onCellAction.mock.calls).toEqual([[[{ x: 1, y: 1 }], "erase", groupId]]);
+    expect(onStrokeEnd).toHaveBeenCalledWith(groupId);
   });
 
   test.each(["magic", "pick"] as const)("keeps %s as a single-cell action", async (tool) => {
@@ -57,7 +65,47 @@ describe("PatternCanvas pointer strokes", () => {
       canvas.props.onPointerMove(pointer(canvasNode, 4, 4));
     });
 
-    expect(onCellAction.mock.calls).toEqual([[1, 1]]);
+    expect(onCellAction.mock.calls).toEqual([[[{ x: 1, y: 1 }], tool, null]]);
+  });
+
+  test("keeps a picker gesture single-cell after the parent switches to paint", async () => {
+    const onCellAction = vi.fn();
+    const { renderer, canvasNode, updateTool } = await renderCanvas("pick", onCellAction);
+    let canvas = renderer.root.findByType("canvas");
+
+    await act(async () => {
+      canvas.props.onPointerDown(pointer(canvasNode, 1, 1));
+      updateTool("paint");
+    });
+    canvas = renderer.root.findByType("canvas");
+    await act(async () => canvas.props.onPointerMove(pointer(canvasNode, 4, 4)));
+
+    expect(onCellAction.mock.calls).toEqual([[[{ x: 1, y: 1 }], "pick", null]]);
+  });
+
+  test("ignores secondary pointers and resets only when the initiating capture is lost", async () => {
+    const onCellAction = vi.fn();
+    const onStrokeEnd = vi.fn();
+    const { renderer, canvasNode } = await renderCanvas("paint", onCellAction, pattern(), onStrokeEnd);
+    const canvas = renderer.root.findByType("canvas");
+
+    await act(async () => {
+      canvas.props.onPointerDown(pointer(canvasNode, 0, 0, 7));
+      canvas.props.onPointerDown(pointer(canvasNode, 4, 4, 8));
+      canvas.props.onPointerMove(pointer(canvasNode, 4, 4, 8));
+      canvas.props.onPointerUp(pointer(canvasNode, 4, 4, 8));
+      canvas.props.onPointerMove(pointer(canvasNode, 2, 0, 7));
+      canvas.props.onLostPointerCapture(pointer(canvasNode, 2, 0, 7));
+      canvas.props.onPointerMove(pointer(canvasNode, 4, 0, 7));
+    });
+
+    const groupId = onCellAction.mock.calls[0][2];
+    expect(onCellAction.mock.calls).toEqual([
+      [[{ x: 0, y: 0 }], "paint", groupId],
+      [[{ x: 1, y: 0 }, { x: 2, y: 0 }], "paint", groupId]
+    ]);
+    expect(onStrokeEnd).toHaveBeenCalledOnce();
+    expect(onStrokeEnd).toHaveBeenCalledWith(groupId);
   });
 
   test("bounds a 300 x 300 backing canvas without shrinking its CSS display size", async () => {
@@ -77,7 +125,8 @@ describe("PatternCanvas pointer strokes", () => {
 async function renderCanvas(
   tool: PatternTool,
   onCellAction: ReturnType<typeof vi.fn>,
-  nextPattern = pattern()
+  nextPattern = pattern(),
+  onStrokeEnd = vi.fn()
 ) {
   const canvasNode = {
     getContext: vi.fn(),
@@ -87,27 +136,43 @@ async function renderCanvas(
   let renderer!: TestRenderer.ReactTestRenderer;
   await act(async () => {
     renderer = TestRenderer.create(
-      <PatternCanvas
-        pattern={nextPattern}
-        showGrid
-        showColorCode
-        mode="grid"
-        zoom={100}
-        visibleColorId={null}
-        activeTool={tool}
-        onCellAction={onCellAction}
-      />,
+      canvasElement(tool, nextPattern, onCellAction, onStrokeEnd),
       { createNodeMock: () => canvasNode }
     );
   });
-  return { renderer, canvasNode };
+  return {
+    renderer,
+    canvasNode,
+    updateTool(nextTool: PatternTool) {
+      renderer.update(canvasElement(nextTool, nextPattern, onCellAction, onStrokeEnd));
+    }
+  };
 }
 
-function pointer(currentTarget: object, x: number, y: number) {
+function canvasElement(
+  tool: PatternTool,
+  nextPattern: BeadPattern,
+  onCellAction: ReturnType<typeof vi.fn>,
+  onStrokeEnd: ReturnType<typeof vi.fn>
+) {
+  return <PatternCanvas
+    pattern={nextPattern}
+    showGrid
+    showColorCode
+    mode="grid"
+    zoom={100}
+    visibleColorId={null}
+    activeTool={tool}
+    onCellAction={onCellAction}
+    onStrokeEnd={onStrokeEnd}
+  />;
+}
+
+function pointer(currentTarget: object, x: number, y: number, pointerId = 7) {
   return {
     clientX: x * 10 + 1,
     clientY: y * 10 + 1,
-    pointerId: 7,
+    pointerId,
     currentTarget,
     preventDefault: vi.fn()
   };

@@ -8,20 +8,22 @@ import { ImageUploader } from "../components/ImageUploader";
 import { PatternPreview } from "../components/PatternPreview";
 import { SettingsPanel } from "../components/SettingsPanel";
 import {
-  erasePatternCell,
+  erasePatternCells,
   floodErasePatternColor,
   isCellEmpty,
   mirrorPatternHorizontally,
-  paintPatternCell,
+  paintPatternCells,
   replacePatternColor
 } from "../lib/beads/editPattern";
 import { findNearestPerceptualColor } from "../lib/color/lab";
+import type { GridPoint } from "../lib/editor/interpolateGridLine";
 import { generatePatternFromSamples } from "../lib/beads/generatePattern";
 import { getPaletteById } from "../lib/beads/paletteRegistry";
 import { processImageToSamples } from "../lib/image/resizeImageToGrid";
 import { DEFAULT_GENERATOR_SETTINGS } from "../lib/settings/generatorPresets";
 import {
   applyPatternEdit,
+  finishPatternEditGroup,
   redoPatternEdit,
   replacePatternBaseline,
   resetPatternEdits,
@@ -231,8 +233,19 @@ export default function App() {
     );
   }
 
-  function handleCellAction(x: number, y: number) {
-    if (activeTool === "pick") {
+  function handleCellAction(
+    cells: readonly GridPoint[],
+    tool: PatternTool,
+    groupId: number | null
+  ) {
+    const firstCell = cells[0];
+
+    if (!firstCell) {
+      return;
+    }
+
+    if (tool === "pick") {
+      const { x, y } = firstCell;
       const cell = pattern?.cells[y]?.[x];
 
       if (cell && !isCellEmpty(cell)) {
@@ -243,38 +256,45 @@ export default function App() {
       return;
     }
 
-    if (activeTool === "paint" && !brushColor) {
+    if (tool === "paint" && !brushColor) {
       return;
     }
 
     applyEdit((currentPattern) => {
-      if (activeTool === "paint" && brushColor) {
-        return paintPatternCell(currentPattern, x, y, brushColor);
+      if (tool === "paint" && brushColor) {
+        return paintPatternCells(currentPattern, cells, brushColor);
       }
 
-      if (activeTool === "erase") {
-        return erasePatternCell(currentPattern, x, y);
+      if (tool === "erase") {
+        return erasePatternCells(currentPattern, cells);
       }
 
-      if (activeTool === "magic") {
-        return floodErasePatternColor(currentPattern, x, y);
+      if (tool === "magic") {
+        return floodErasePatternColor(currentPattern, firstCell.x, firstCell.y);
       }
 
       return currentPattern;
-    });
+    }, groupId);
+  }
+
+  function handleStrokeEnd(groupId: number) {
+    setPatternHistory((state) => state ? finishPatternEditGroup(state, groupId) : state);
   }
 
   function handleMirror() {
     applyEdit(mirrorPatternHorizontally);
   }
 
-  function applyEdit(transform: (pattern: BeadPattern) => BeadPattern) {
+  function applyEdit(
+    transform: (pattern: BeadPattern) => BeadPattern,
+    groupId: number | null = null
+  ) {
     setPatternHistory((currentHistory) => {
       if (!currentHistory) {
         return currentHistory;
       }
 
-      return applyPatternEdit(currentHistory, transform(currentHistory.present));
+      return applyPatternEdit(currentHistory, transform(currentHistory.present), groupId);
     });
   }
 
@@ -343,6 +363,7 @@ export default function App() {
             onRedo={() => setPatternHistory((state) => (state ? redoPatternEdit(state) : state))}
             onReset={() => setPatternHistory((state) => (state ? resetPatternEdits(state) : state))}
             onCellAction={handleCellAction}
+            onStrokeEnd={handleStrokeEnd}
           />
         </section>
 

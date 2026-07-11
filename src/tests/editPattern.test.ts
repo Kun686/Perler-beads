@@ -3,9 +3,11 @@ import type { BeadColor } from "../types/bead";
 import type { BeadPattern, PatternCell } from "../types/pattern";
 import {
   EMPTY_CELL_COLOR_ID,
+  erasePatternCells,
   erasePatternCell,
   floodErasePatternColor,
   mirrorPatternHorizontally,
+  paintPatternCells,
   paintPatternCell,
   replacePatternColor
 } from "../lib/beads/editPattern";
@@ -132,5 +134,38 @@ describe("editPattern", () => {
     ]);
     expect(next.cells[0].map((cell) => cell.x)).toEqual([0, 1, 2]);
     expect(next.colorCounts).toEqual(pattern.colorCounts);
+  });
+
+  test("batch paints unique cells while cloning only touched rows", () => {
+    const pattern = patternFromRows([
+      [red, red, red],
+      [blue, blue, blue],
+      [green, green, green]
+    ]);
+    const next = paintPatternCells(pattern, [
+      { x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 0 }, { x: 1, y: 2 }
+    ], blue);
+
+    expect(next.cells).not.toBe(pattern.cells);
+    expect(next.cells[0]).not.toBe(pattern.cells[0]);
+    expect(next.cells[1]).toBe(pattern.cells[1]);
+    expect(next.cells[2]).not.toBe(pattern.cells[2]);
+    expect(next.cells[0][1]).toBe(pattern.cells[0][1]);
+    expect(next.colorCounts).toEqual({ red: 1, blue: 6, green: 2 });
+    expect(next.totalBeads).toBe(9);
+  });
+
+  test("batch erase updates counts without rebuilding untouched rows", () => {
+    const pattern = patternFromRows([
+      [red, blue],
+      [green, red]
+    ]);
+    const next = erasePatternCells(pattern, [{ x: 0, y: 0 }, { x: 1, y: 0 }]);
+
+    expect(next.cells[0]).not.toBe(pattern.cells[0]);
+    expect(next.cells[1]).toBe(pattern.cells[1]);
+    expect(next.colorCounts).toEqual({ red: 1, green: 1 });
+    expect(next.totalBeads).toBe(2);
+    expect(next.emptyCells).toBe(2);
   });
 });

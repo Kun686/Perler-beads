@@ -124,6 +124,29 @@ describe("App generated-output safety", () => {
     expect(patternPreview().props.pattern.palette[0].id).toBe("fresh");
     expect(appMocks.generatePatternFromSamples).toHaveBeenCalledTimes(2);
   });
+
+  test("keeps live stroke segments in one grouped undo entry", async () => {
+    appMocks.generatePatternFromSamples.mockReturnValue(editablePattern());
+    await mountAppWithGeneratedPattern();
+
+    await act(async () => {
+      patternPreview().props.onCellAction([{ x: 1, y: 0 }], "paint", 41);
+    });
+    expect(patternPreview().props.pattern.totalBeads).toBe(2);
+
+    await act(async () => {
+      patternPreview().props.onCellAction([{ x: 2, y: 0 }], "paint", 41);
+      patternPreview().props.onStrokeEnd(41);
+    });
+    expect(patternPreview().props.pattern.totalBeads).toBe(3);
+    expect(patternPreview().props.canUndo).toBe(true);
+
+    await act(async () => patternPreview().props.onUndo());
+
+    expect(patternPreview().props.pattern.totalBeads).toBe(1);
+    expect(patternPreview().props.pattern.cells[0][1].isEmpty).toBe(true);
+    expect(patternPreview().props.pattern.cells[0][2].isEmpty).toBe(true);
+  });
 });
 
 async function mountAppWithGeneratedPattern(): Promise<void> {
@@ -189,6 +212,22 @@ function pattern(id: string): BeadPattern {
     emptyCells: 0,
     totalBeads: 1,
     board: { width: 29, height: 29, columns: 1, rows: 1, total: 1 }
+  };
+}
+
+function editablePattern(): BeadPattern {
+  const base = pattern("red");
+  const empty = (x: number) => ({
+    x, y: 0, colorId: "__empty__", code: "", hex: "#FFFFFF", isEmpty: true
+  });
+
+  return {
+    ...base,
+    width: 3,
+    cells: [[base.cells[0][0], empty(1), empty(2)]],
+    canvasCells: 3,
+    emptyCells: 2,
+    totalBeads: 1
   };
 }
 

@@ -1,5 +1,6 @@
 import type { BeadColor } from "../../types/bead";
 import type { BeadPattern, PatternCell } from "../../types/pattern";
+import type { GridPoint } from "../editor/interpolateGridLine";
 import { countColors } from "./countColors";
 
 export const EMPTY_CELL_COLOR_ID = "__empty__";
@@ -28,35 +29,26 @@ export function paintPatternCell(
   y: number,
   color: BeadColor
 ): BeadPattern {
-  if (!isInsidePattern(pattern, x, y)) {
-    return pattern;
-  }
-
-  const current = pattern.cells[y][x];
-
-  if (!isCellEmpty(current) && current.colorId === color.id) {
-    return pattern;
-  }
-
-  return rebuildPattern(
-    pattern,
-    (cell) => (cell.x === x && cell.y === y ? colorCell(cell, color) : cell),
-    [color]
-  );
+  return paintPatternCells(pattern, [{ x, y }], color);
 }
 
 export function erasePatternCell(pattern: BeadPattern, x: number, y: number): BeadPattern {
-  if (!isInsidePattern(pattern, x, y)) {
-    return pattern;
-  }
+  return erasePatternCells(pattern, [{ x, y }]);
+}
 
-  const current = pattern.cells[y][x];
+export function paintPatternCells(
+  pattern: BeadPattern,
+  positions: readonly GridPoint[],
+  color: BeadColor
+): BeadPattern {
+  return updatePatternCells(pattern, positions, color);
+}
 
-  if (isCellEmpty(current)) {
-    return pattern;
-  }
-
-  return rebuildPattern(pattern, (cell) => (cell.x === x && cell.y === y ? emptyCell(cell) : cell));
+export function erasePatternCells(
+  pattern: BeadPattern,
+  positions: readonly GridPoint[]
+): BeadPattern {
+  return updatePatternCells(pattern, positions, null);
 }
 
 export function floodErasePatternColor(pattern: BeadPattern, x: number, y: number): BeadPattern {
@@ -122,6 +114,88 @@ export function mirrorPatternHorizontally(pattern: BeadPattern): BeadPattern {
 
 export function isCellEmpty(cell: PatternCell): boolean {
   return cell.isEmpty === true || cell.colorId === EMPTY_CELL_COLOR_ID;
+}
+
+function updatePatternCells(
+  pattern: BeadPattern,
+  positions: readonly GridPoint[],
+  color: BeadColor | null
+): BeadPattern {
+  const uniquePositions = new Map<string, GridPoint>();
+
+  for (const position of positions) {
+    if (isInsidePattern(pattern, position.x, position.y)) {
+      uniquePositions.set(cellKey(position.x, position.y), position);
+    }
+  }
+
+  let cells = pattern.cells;
+  const clonedRows = new Map<number, PatternCell[]>();
+  const colorCounts = { ...pattern.colorCounts };
+  let totalBeads = pattern.totalBeads;
+  let changed = false;
+
+  for (const { x, y } of uniquePositions.values()) {
+    const current = (clonedRows.get(y) ?? pattern.cells[y])[x];
+
+    if (color ? (!isCellEmpty(current) && current.colorId === color.id) : isCellEmpty(current)) {
+      continue;
+    }
+
+    if (!changed) {
+      cells = pattern.cells.slice();
+      changed = true;
+    }
+
+    let row = clonedRows.get(y);
+    if (!row) {
+      row = pattern.cells[y].slice();
+      clonedRows.set(y, row);
+      cells[y] = row;
+    }
+
+    if (!isCellEmpty(current)) {
+      decrementColorCount(colorCounts, current.colorId);
+      if (!color) {
+        totalBeads -= 1;
+      }
+    } else if (color) {
+      totalBeads += 1;
+    }
+
+    if (color) {
+      colorCounts[color.id] = (colorCounts[color.id] ?? 0) + 1;
+      row[x] = colorCell(current, color);
+    } else {
+      row[x] = emptyCell(current);
+    }
+  }
+
+  if (!changed) {
+    return pattern;
+  }
+
+  const palette = uniqueColorsById(color ? [...pattern.palette, color] : pattern.palette)
+    .filter((paletteColor) => Boolean(colorCounts[paletteColor.id]));
+
+  return {
+    ...pattern,
+    cells,
+    palette,
+    colorCounts,
+    emptyCells: pattern.canvasCells - totalBeads,
+    totalBeads
+  };
+}
+
+function decrementColorCount(colorCounts: Record<string, number>, colorId: string): void {
+  const nextCount = (colorCounts[colorId] ?? 0) - 1;
+
+  if (nextCount > 0) {
+    colorCounts[colorId] = nextCount;
+  } else {
+    delete colorCounts[colorId];
+  }
 }
 
 function rebuildPattern(

@@ -22,6 +22,8 @@ describe("PatternPreview tabs", () => {
     expect(previewModule.getNextEnabledTabIndex(2, "Home", enabled)).toBe(1);
     expect(previewModule.getNextEnabledTabIndex(1, "End", enabled)).toBe(2);
     expect(previewModule.getNextEnabledTabIndex(1, "Enter", enabled)).toBeNull();
+    expect(previewModule.getNextEnabledTabIndex(0, "ArrowRight", enabled)).toBe(1);
+    expect(previewModule.getNextEnabledTabIndex(0, "ArrowLeft", enabled)).toBe(2);
   });
 
   test("renders stable tab and tabpanel relationships with roving focus", () => {
@@ -67,7 +69,69 @@ describe("PatternPreview tabs", () => {
     expect(renderer.root.findByProps({ role: "tabpanel" }).props["aria-labelledby"])
       .toBe("pattern-view-source-tab");
   });
+
+  test("cycles all three enabled tabs and handles Home/End through rendered handlers", async () => {
+    const focus = [vi.fn(), vi.fn(), vi.fn()];
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <previewModule.PatternPreview {...props("blob:source")} />,
+        { createNodeMock: (element) => tabNodeMock((element.props as { id?: unknown }).id, focus) }
+      );
+    });
+    const tabs = renderer.root.findAll((node) => node.props.role === "tab");
+
+    await act(async () => tabs[1].props.onKeyDown(keyboard("ArrowRight")));
+    expect(tabs[2].props["aria-selected"]).toBe(true);
+    await act(async () => tabs[2].props.onKeyDown(keyboard("ArrowRight")));
+    expect(tabs[0].props["aria-selected"]).toBe(true);
+    await act(async () => tabs[0].props.onKeyDown(keyboard("ArrowLeft")));
+    expect(tabs[2].props["aria-selected"]).toBe(true);
+    await act(async () => tabs[2].props.onKeyDown(keyboard("Home")));
+    expect(tabs[0].props["aria-selected"]).toBe(true);
+    await act(async () => tabs[0].props.onKeyDown(keyboard("End")));
+    expect(tabs[2].props["aria-selected"]).toBe(true);
+    expect(focus[0]).toHaveBeenCalledTimes(2);
+    expect(focus[2]).toHaveBeenCalledTimes(3);
+  });
+
+  test("reconciles source to overview and restores focus when previewUrl disappears", async () => {
+    const focus = [vi.fn(), vi.fn(), vi.fn()];
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <previewModule.PatternPreview {...props("blob:source")} />,
+        { createNodeMock: (element) => tabNodeMock((element.props as { id?: unknown }).id, focus) }
+      );
+    });
+    let tabs = renderer.root.findAll((node) => node.props.role === "tab");
+    await act(async () => tabs[0].props.onClick());
+
+    await act(async () => renderer.update(<previewModule.PatternPreview {...props(null)} />));
+
+    tabs = renderer.root.findAll((node) => node.props.role === "tab");
+    expect(tabs[0].props.disabled).toBe(true);
+    expect(tabs[1].props["aria-selected"]).toBe(true);
+    expect(tabs[1].props.tabIndex).toBe(0);
+    expect(focus[1]).toHaveBeenCalledOnce();
+    expect(renderer.root.findByProps({ role: "tabpanel" }).props["aria-labelledby"])
+      .toBe("pattern-view-overview-tab");
+  });
 });
+
+function keyboard(key: string) {
+  return { key, preventDefault: vi.fn() };
+}
+
+function tabNodeMock(id: unknown, focus: Array<ReturnType<typeof vi.fn>>) {
+  const index = [
+    "pattern-view-source-tab",
+    "pattern-view-overview-tab",
+    "pattern-view-grid-tab"
+  ].indexOf(String(id));
+
+  return index >= 0 ? { focus: focus[index] } : {};
+}
 
 function props(previewUrl: string | null) {
   return {
@@ -75,7 +139,7 @@ function props(previewUrl: string | null) {
     settings: DEFAULT_GENERATOR_SETTINGS, activeTool: "paint" as const,
     brushColor: null, visibleColorId: null, canUndo: false, canRedo: false, canReset: false,
     onToolChange: vi.fn(), onMirror: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(),
-    onReset: vi.fn(), onCellAction: vi.fn()
+    onReset: vi.fn(), onCellAction: vi.fn(), onStrokeEnd: vi.fn()
   };
 }
 

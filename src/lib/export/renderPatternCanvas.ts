@@ -190,7 +190,8 @@ function drawColorCodes(
   visibleColorId: string | null
 ): void {
   context.save();
-  context.font = `${Math.min(10, Math.max(7, cellSize * 0.42))}px sans-serif`;
+  const fontSize = fitColorCodeFontSize(context, pattern, cellSize, visibleColorId);
+  context.font = `${fontSize}px Arial, sans-serif`;
   context.textAlign = "center";
   context.textBaseline = "middle";
 
@@ -210,6 +211,42 @@ function drawColorCodes(
   }
 
   context.restore();
+}
+
+function fitColorCodeFontSize(
+  context: CanvasRenderingContext2D,
+  pattern: BeadPattern,
+  cellSize: number,
+  visibleColorId: string | null
+): number {
+  const codes = [...new Set(
+    pattern.palette
+      .filter((color) => !visibleColorId || color.id === visibleColorId)
+      .map((color) => color.code)
+      .filter(Boolean)
+  )];
+  const availableWidth = Math.max(1, cellSize - 2);
+  let fontSize = Math.min(10, Math.max(7, cellSize * 0.42));
+
+  if (codes.length === 0) {
+    return fontSize;
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    context.font = `${fontSize}px Arial, sans-serif`;
+    const widestCode = codes.reduce(
+      (maxWidth, code) => Math.max(maxWidth, context.measureText(code).width),
+      0
+    );
+
+    if (widestCode <= availableWidth || widestCode === 0) {
+      break;
+    }
+
+    fontSize *= availableWidth / widestCode;
+  }
+
+  return fontSize;
 }
 
 function readableTextColor(hex: string): string {

@@ -35,12 +35,26 @@ describe("renderPatternToCanvas", () => {
     )).toThrow(/Canvas.*(渲染|context)/i);
   });
 
-  test("renders readable color codes at the fitted 300 x 300 cell size", () => {
+  test("chooses one measured font size that fits three-character codes at 11px", () => {
     const canvas = fakeCanvas();
 
     renderPatternToCanvas(canvas.element, pattern(300, 300), { ...options, cellSize: 11 });
 
-    expect(canvas.context.fillText).toHaveBeenCalledWith("R1", 5.5, 5.5);
+    expect(canvas.context.measureText).toHaveBeenCalledWith("C20");
+    expect(measuredWidth(canvas.context, "C20")).toBeLessThanOrEqual(9);
+    expect(canvas.context.fillText).toHaveBeenCalledWith("C20", 5.5, 5.5);
+  });
+
+  test("actually renders the unchanged 58 x 58 PNG dimensions and guides without board labels", () => {
+    const canvas = fakeCanvas();
+
+    renderPatternToCanvas(canvas.element, pattern(58, 58), options);
+
+    expect(canvas.widthAssignments).toEqual([1276]);
+    expect(canvas.heightAssignments).toEqual([1276]);
+    expect(canvas.context.fillText).toHaveBeenCalledWith("C20", 11, 11);
+    expect(canvas.context.stroke).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(canvas.context.fillText).mock.calls.every(([label]) => label === "C20")).toBe(true);
   });
 });
 
@@ -48,13 +62,21 @@ function pattern(width: number, height: number): BeadPattern {
   return {
     width,
     height,
-    cells: [[{ x: 0, y: 0, colorId: "red", code: "R1", hex: "#ff0000" }]],
-    palette: [],
+    cells: [[{ x: 0, y: 0, colorId: "red", code: "C20", hex: "#ff0000" }]],
+    palette: [{
+      id: "red", code: "C20", name: "Red", hex: "#ff0000", rgb: { r: 255, g: 0, b: 0 }
+    }],
     colorCounts: { red: 1 },
     canvasCells: width * height,
     emptyCells: width * height - 1,
     totalBeads: 1,
-    board: { width: 29, height: 29, columns: 1, rows: 1, total: 1 }
+    board: {
+      width: 29,
+      height: 29,
+      columns: Math.ceil(width / 29),
+      rows: Math.ceil(height / 29),
+      total: Math.ceil(width / 29) * Math.ceil(height / 29)
+    }
   };
 }
 
@@ -64,7 +86,11 @@ function fakeCanvas(input: { throwOnWidth?: boolean; context?: null } = {}) {
   const context = {
     clearRect: vi.fn(), fillRect: vi.fn(), fillText: vi.fn(),
     save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(),
-    measureText: vi.fn(() => ({ width: 10 })),
+    measureText: vi.fn((text: string) => {
+      const fontSize = Number.parseFloat(context.font) || 7;
+      const widthAtSevenPixels = text.length >= 3 ? 12.892578125 : 8;
+      return { width: widthAtSevenPixels * fontSize / 7 };
+    }),
     fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "start", textBaseline: "alphabetic"
   } as unknown as CanvasRenderingContext2D;
   const element = {
@@ -77,4 +103,8 @@ function fakeCanvas(input: { throwOnWidth?: boolean; context?: null } = {}) {
   } as unknown as HTMLCanvasElement;
 
   return { element, context, widthAssignments, heightAssignments };
+}
+
+function measuredWidth(context: CanvasRenderingContext2D, text: string): number {
+  return context.measureText(text).width;
 }

@@ -17,7 +17,18 @@ type PatternCanvasProps = {
   zoom: number;
   visibleColorId: string | null;
   activeTool: PatternTool;
-  onCellAction: (x: number, y: number) => void;
+  onCellAction: (
+    cells: readonly GridPoint[],
+    tool: PatternTool,
+    groupId: number | null
+  ) => void;
+  onStrokeEnd: (groupId: number) => void;
+};
+
+type ActivePointer = {
+  pointerId: number;
+  tool: PatternTool;
+  groupId: number | null;
 };
 
 export function PatternCanvas({
@@ -28,11 +39,13 @@ export function PatternCanvas({
   zoom,
   visibleColorId,
   activeTool,
-  onCellAction
+  onCellAction,
+  onStrokeEnd
 }: PatternCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const isPointerDownRef = useRef(false);
+  const activePointerRef = useRef<ActivePointer | null>(null);
   const previousCellRef = useRef<GridPoint | null>(null);
+  const nextGroupIdRef = useRef(1);
   const displayCellSize =
     mode === "overview"
       ? Math.max(4, Math.min(10, Math.floor(620 / Math.max(pattern.width, pattern.height))))
@@ -57,7 +70,10 @@ export function PatternCanvas({
     }));
   }, [mode, pattern, renderCellSize, showColorCode, showGrid, visibleColorId]);
 
-  function runInitialCellAction(event: PointerEvent<HTMLCanvasElement>) {
+  function runInitialCellAction(
+    event: PointerEvent<HTMLCanvasElement>,
+    activePointer: ActivePointer
+  ) {
     const cell = getCellFromPointer(event);
 
     if (!cell) {
@@ -65,10 +81,13 @@ export function PatternCanvas({
     }
 
     previousCellRef.current = cell;
-    onCellAction(cell.x, cell.y);
+    onCellAction([cell], activePointer.tool, activePointer.groupId);
   }
 
-  function runDragCellActions(event: PointerEvent<HTMLCanvasElement>) {
+  function runDragCellActions(
+    event: PointerEvent<HTMLCanvasElement>,
+    activePointer: ActivePointer
+  ) {
     const currentCell = getCellFromPointer(event);
     const previousCell = previousCellRef.current;
 
@@ -82,18 +101,26 @@ export function PatternCanvas({
 
     const segment = interpolateGridLine(previousCell, currentCell);
 
-    for (let index = 1; index < segment.length; index += 1) {
-      onCellAction(segment[index].x, segment[index].y);
-    }
+    onCellAction(segment.slice(1), activePointer.tool, activePointer.groupId);
 
     previousCellRef.current = currentCell;
   }
 
-  function resetStroke(event: PointerEvent<HTMLCanvasElement>) {
-    isPointerDownRef.current = false;
+  function resetStroke(event: PointerEvent<HTMLCanvasElement>, releaseCapture: boolean) {
+    const activePointer = activePointerRef.current;
+
+    if (!activePointer || activePointer.pointerId !== event.pointerId) {
+      return;
+    }
+
+    activePointerRef.current = null;
     previousCellRef.current = null;
 
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+    if (activePointer.groupId !== null) {
+      onStrokeEnd(activePointer.groupId);
+    }
+
+    if (releaseCapture && event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
   }
@@ -125,22 +152,38 @@ export function PatternCanvas({
         height: `${pattern.height * displayCellSize * (zoom / 100)}px`
       }}
       onPointerDown={(event) => {
-        event.preventDefault();
-        isPointerDownRef.current = true;
-        previousCellRef.current = null;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        runInitialCellAction(event);
-      }}
-      onPointerMove={(event) => {
-        if (!isPointerDownRef.current || (activeTool !== "paint" && activeTool !== "erase")) {
+        if (activePointerRef.current) {
           return;
         }
 
         event.preventDefault();
-        runDragCellActions(event);
+        const groupId = activeTool === "paint" || activeTool === "erase"
+          ? nextGroupIdRef.current++
+          : null;
+        const activePointer = { pointerId: event.pointerId, tool: activeTool, groupId };
+
+        activePointerRef.current = activePointer;
+        previousCellRef.current = null;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        runInitialCellAction(event, activePointer);
       }}
-      onPointerUp={resetStroke}
-      onPointerCancel={resetStroke}
+      onPointerMove={(event) => {
+        const activePointer = activePointerRef.current;
+
+        if (
+          !activePointer ||
+          activePointer.pointerId !== event.pointerId ||
+          (activePointer.tool !== "paint" && activePointer.tool !== "erase")
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        runDragCellActions(event, activePointer);
+      }}
+      onPointerUp={(event) => resetStroke(event, true)}
+      onPointerCancel={(event) => resetStroke(event, true)}
+      onLostPointerCapture={(event) => resetStroke(event, false)}
       onPointerLeave={() => undefined}
       aria-label={`${pattern.width} x ${pattern.height} 拼豆图纸`}
     />

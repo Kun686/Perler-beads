@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   Eraser,
   FlipHorizontal2,
@@ -15,6 +15,7 @@ import type { BeadColor } from "../types/bead";
 import type { BeadPattern } from "../types/pattern";
 import type { GeneratorSettings } from "../types/settings";
 import type { PatternTool } from "../types/tools";
+import type { GridPoint } from "../lib/editor/interpolateGridLine";
 
 type PatternPreviewProps = {
   pattern: BeadPattern | null;
@@ -32,7 +33,12 @@ type PatternPreviewProps = {
   onUndo: () => void;
   onRedo: () => void;
   onReset: () => void;
-  onCellAction: (x: number, y: number) => void;
+  onCellAction: (
+    cells: readonly GridPoint[],
+    tool: PatternTool,
+    groupId: number | null
+  ) => void;
+  onStrokeEnd: (groupId: number) => void;
 };
 
 const tools = [
@@ -75,11 +81,17 @@ export function getNextEnabledTabIndex(
     return null;
   }
 
-  const enabledPosition = enabledIndices.indexOf(currentIndex);
   const direction = key === "ArrowRight" ? 1 : -1;
-  const nextPosition = (enabledPosition + direction + enabledIndices.length) % enabledIndices.length;
 
-  return enabledIndices[nextPosition];
+  for (let step = 1; step <= enabledTabs.length; step += 1) {
+    const candidate = (currentIndex + direction * step + enabledTabs.length) % enabledTabs.length;
+
+    if (enabledTabs[candidate]) {
+      return candidate;
+    }
+  }
+
+  return null;
 }
 
 export function PatternPreview({
@@ -98,11 +110,20 @@ export function PatternPreview({
   onUndo,
   onRedo,
   onReset,
-  onCellAction
+  onCellAction,
+  onStrokeEnd
 }: PatternPreviewProps) {
   const [view, setView] = useState<PreviewView>("overview");
   const [zoom, setZoom] = useState(100);
   const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeView = view === "source" && !previewUrl ? "overview" : view;
+
+  useEffect(() => {
+    if (view === "source" && !previewUrl) {
+      setView("overview");
+      tabButtons.current[1]?.focus();
+    }
+  }, [previewUrl, view]);
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
     const nextIndex = getNextEnabledTabIndex(
@@ -134,7 +155,7 @@ export function PatternPreview({
       <div className="preview-toolbar">
         <div className="tabs" role="tablist" aria-label="图纸视图">
           {previewTabs.map((tab, index) => {
-            const isActive = view === tab.view;
+            const isActive = activeView === tab.view;
             const isDisabled = tab.view === "source" && !previewUrl;
 
             return (
@@ -160,7 +181,7 @@ export function PatternPreview({
           })}
         </div>
 
-        {view !== "source" ? (
+        {activeView !== "source" ? (
           <label className="zoom-control">
             <span>缩放</span>
             <input
@@ -176,7 +197,7 @@ export function PatternPreview({
         ) : null}
       </div>
 
-      {view !== "source" ? (
+      {activeView !== "source" ? (
         <div className="tool-panel" aria-label="图纸编辑工具">
           <div className="tool-buttons">
             {tools.map((tool) => {
@@ -215,24 +236,25 @@ export function PatternPreview({
       ) : null}
 
       <div
-        className={`canvas-stage ${view === "source" ? "source-stage" : ""}`}
+        className={`canvas-stage ${activeView === "source" ? "source-stage" : ""}`}
         id={previewPanelId}
         role="tabpanel"
-        aria-labelledby={previewTabs.find((tab) => tab.view === view)?.id}
+        aria-labelledby={previewTabs.find((tab) => tab.view === activeView)?.id}
       >
-        {view === "source" && previewUrl ? (
+        {activeView === "source" && previewUrl ? (
           <img className="source-stage-image" src={previewUrl} alt="上传原图" />
         ) : (
           <div className="canvas-scroll">
             <PatternCanvas
               pattern={pattern}
-              mode={view === "grid" ? "grid" : "overview"}
+              mode={activeView === "grid" ? "grid" : "overview"}
               showGrid={settings.showGrid}
               showColorCode={settings.showColorCode}
               zoom={zoom}
               visibleColorId={visibleColorId}
               activeTool={activeTool}
               onCellAction={onCellAction}
+              onStrokeEnd={onStrokeEnd}
             />
           </div>
         )}
