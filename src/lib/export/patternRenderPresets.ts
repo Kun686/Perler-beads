@@ -1,4 +1,5 @@
 import type { GeneratorSettings } from "../../types/settings";
+import { fitCanvasCellSize } from "./canvasSizing";
 import type { RenderPatternOptions } from "./renderPatternCanvas";
 
 type PreviewRenderInput = {
@@ -20,9 +21,13 @@ export function createPreviewRenderOptions(input: PreviewRenderInput): RenderPat
   };
 }
 
-export function createPngRenderOptions(_settings: GeneratorSettings): RenderPatternOptions {
+export function createPngRenderOptions(
+  patternWidth: number,
+  patternHeight: number,
+  _settings: GeneratorSettings
+): RenderPatternOptions {
   return {
-    cellSize: 22,
+    cellSize: fitCanvasCellSize(patternWidth, patternHeight, 22),
     showGrid: true,
     showColorCode: true,
     showBoardLines: true,

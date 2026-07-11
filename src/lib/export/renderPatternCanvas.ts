@@ -1,5 +1,6 @@
 import type { BeadPattern } from "../../types/pattern";
 import { isCellEmpty } from "../beads/editPattern";
+import { assertSafeCanvasSize } from "./canvasSizing";
 
 export type RenderPatternOptions = {
   cellSize: number;
@@ -25,14 +26,28 @@ export function renderPatternToCanvas(
   } = options;
   const width = pattern.width * cellSize;
   const height = pattern.height * cellSize;
-  const context = canvas.getContext("2d");
 
-  if (!context) {
-    throw new Error("当前浏览器不支持 Canvas 渲染。");
+  assertSafeCanvasSize(width, height);
+
+  try {
+    canvas.width = width;
+    canvas.height = height;
+  } catch {
+    throw new Error("Canvas 分配失败，请减小图纸尺寸后重试。");
   }
 
-  canvas.width = width;
-  canvas.height = height;
+  let context: CanvasRenderingContext2D | null;
+
+  try {
+    context = canvas.getContext("2d");
+  } catch {
+    throw new Error("Canvas 渲染上下文创建失败，请重试。");
+  }
+
+  if (!context) {
+    throw new Error("Canvas 渲染上下文创建失败，请重试。");
+  }
+
   context.clearRect(0, 0, width, height);
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, width, height);
@@ -50,7 +65,7 @@ export function renderPatternToCanvas(
     }
   }
 
-  if (showColorCode && cellSize >= 14) {
+  if (showColorCode && cellSize >= 8) {
     drawColorCodes(context, pattern, cellSize, visibleColorId);
   }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import {
   Eraser,
   FlipHorizontal2,
@@ -42,6 +42,46 @@ const tools = [
   { id: "pick" as const, label: "取色", icon: Pipette }
 ];
 
+type PreviewView = "source" | "overview" | "grid";
+
+const previewTabs: Array<{ view: PreviewView; label: string; id: string }> = [
+  { view: "source", label: "原图", id: "pattern-view-source-tab" },
+  { view: "overview", label: "效果预览", id: "pattern-view-overview-tab" },
+  { view: "grid", label: "制作图纸", id: "pattern-view-grid-tab" }
+];
+
+const previewPanelId = "pattern-view-panel";
+
+export function getNextEnabledTabIndex(
+  currentIndex: number,
+  key: string,
+  enabledTabs: readonly boolean[]
+): number | null {
+  const enabledIndices = enabledTabs.flatMap((enabled, index) => enabled ? [index] : []);
+
+  if (enabledIndices.length === 0) {
+    return null;
+  }
+
+  if (key === "Home") {
+    return enabledIndices[0];
+  }
+
+  if (key === "End") {
+    return enabledIndices[enabledIndices.length - 1];
+  }
+
+  if (key !== "ArrowLeft" && key !== "ArrowRight") {
+    return null;
+  }
+
+  const enabledPosition = enabledIndices.indexOf(currentIndex);
+  const direction = key === "ArrowRight" ? 1 : -1;
+  const nextPosition = (enabledPosition + direction + enabledIndices.length) % enabledIndices.length;
+
+  return enabledIndices[nextPosition];
+}
+
 export function PatternPreview({
   pattern,
   previewUrl,
@@ -60,8 +100,25 @@ export function PatternPreview({
   onReset,
   onCellAction
 }: PatternPreviewProps) {
-  const [view, setView] = useState<"source" | "overview" | "grid">("overview");
+  const [view, setView] = useState<PreviewView>("overview");
   const [zoom, setZoom] = useState(100);
+  const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    const nextIndex = getNextEnabledTabIndex(
+      currentIndex,
+      event.key,
+      previewTabs.map(({ view: tabView }) => tabView !== "source" || Boolean(previewUrl))
+    );
+
+    if (nextIndex === null) {
+      return;
+    }
+
+    event.preventDefault();
+    setView(previewTabs[nextIndex].view);
+    tabButtons.current[nextIndex]?.focus();
+  }
 
   if (!pattern) {
     return (
@@ -76,34 +133,31 @@ export function PatternPreview({
     <div className="pattern-preview">
       <div className="preview-toolbar">
         <div className="tabs" role="tablist" aria-label="图纸视图">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "source"}
-            disabled={!previewUrl}
-            className={view === "source" ? "selected" : ""}
-            onClick={() => setView("source")}
-          >
-            原图
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "overview"}
-            className={view === "overview" ? "selected" : ""}
-            onClick={() => setView("overview")}
-          >
-            效果预览
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "grid"}
-            className={view === "grid" ? "selected" : ""}
-            onClick={() => setView("grid")}
-          >
-            制作图纸
-          </button>
+          {previewTabs.map((tab, index) => {
+            const isActive = view === tab.view;
+            const isDisabled = tab.view === "source" && !previewUrl;
+
+            return (
+              <button
+                key={tab.view}
+                id={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={previewPanelId}
+                tabIndex={isActive ? 0 : -1}
+                disabled={isDisabled}
+                className={isActive ? "selected" : ""}
+                ref={(element) => {
+                  tabButtons.current[index] = element;
+                }}
+                onClick={() => setView(tab.view)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
         {view !== "source" ? (
@@ -160,7 +214,12 @@ export function PatternPreview({
         </div>
       ) : null}
 
-      <div className={`canvas-stage ${view === "source" ? "source-stage" : ""}`}>
+      <div
+        className={`canvas-stage ${view === "source" ? "source-stage" : ""}`}
+        id={previewPanelId}
+        role="tabpanel"
+        aria-labelledby={previewTabs.find((tab) => tab.view === view)?.id}
+      >
         {view === "source" && previewUrl ? (
           <img className="source-stage-image" src={previewUrl} alt="上传原图" />
         ) : (

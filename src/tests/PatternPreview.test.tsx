@@ -1,0 +1,96 @@
+import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import TestRenderer from "react-test-renderer";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import * as previewModule from "../components/PatternPreview";
+import type { BeadPattern } from "../types/pattern";
+import { DEFAULT_GENERATOR_SETTINGS } from "../lib/settings/generatorPresets";
+
+vi.mock("../components/PatternCanvas", () => ({ PatternCanvas: () => <canvas /> }));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+beforeEach(() => suppressRendererDeprecation());
+
+describe("PatternPreview tabs", () => {
+  test("selects enabled tab indices with wraparound and Home/End", () => {
+    const enabled = [false, true, true];
+
+    expect(previewModule.getNextEnabledTabIndex(1, "ArrowLeft", enabled)).toBe(2);
+    expect(previewModule.getNextEnabledTabIndex(1, "ArrowRight", enabled)).toBe(2);
+    expect(previewModule.getNextEnabledTabIndex(2, "ArrowRight", enabled)).toBe(1);
+    expect(previewModule.getNextEnabledTabIndex(2, "Home", enabled)).toBe(1);
+    expect(previewModule.getNextEnabledTabIndex(1, "End", enabled)).toBe(2);
+    expect(previewModule.getNextEnabledTabIndex(1, "Enter", enabled)).toBeNull();
+  });
+
+  test("renders stable tab and tabpanel relationships with roving focus", () => {
+    const markup = renderToStaticMarkup(<previewModule.PatternPreview {...props(null)} />);
+
+    expect(markup).toContain('id="pattern-view-source-tab"');
+    expect(markup).toContain('id="pattern-view-overview-tab"');
+    expect(markup).toContain('id="pattern-view-grid-tab"');
+    expect((markup.match(/aria-controls="pattern-view-panel"/g) ?? [])).toHaveLength(3);
+    expect((markup.match(/tabindex="0"/g) ?? [])).toHaveLength(1);
+    expect((markup.match(/tabindex="-1"/g) ?? [])).toHaveLength(2);
+    expect(markup).toMatch(/id="pattern-view-panel"[^>]*role="tabpanel"[^>]*aria-labelledby="pattern-view-overview-tab"/);
+  });
+
+  test("activates the next enabled tab and moves focus", async () => {
+    const focus = [vi.fn(), vi.fn(), vi.fn()];
+    let buttonIndex = 0;
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <previewModule.PatternPreview {...props(null)} />,
+        { createNodeMock: (element) => element.type === "button" ? { focus: focus[buttonIndex++] } : {} }
+      );
+    });
+    const tabs = renderer.root.findAll((node) => node.props.role === "tab");
+
+    await act(async () => tabs[1].props.onKeyDown({ key: "ArrowLeft", preventDefault: vi.fn() }));
+
+    expect(tabs[2].props["aria-selected"]).toBe(true);
+    expect(focus[2]).toHaveBeenCalledOnce();
+  });
+
+  test("labels the panel from the active source tab", async () => {
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<previewModule.PatternPreview {...props("blob:source")} />);
+    });
+    const tabs = renderer.root.findAll((node) => node.props.role === "tab");
+
+    await act(async () => tabs[0].props.onClick());
+
+    expect(tabs[0].props.tabIndex).toBe(0);
+    expect(renderer.root.findByProps({ role: "tabpanel" }).props["aria-labelledby"])
+      .toBe("pattern-view-source-tab");
+  });
+});
+
+function props(previewUrl: string | null) {
+  return {
+    pattern: pattern(), previewUrl, isGenerating: false,
+    settings: DEFAULT_GENERATOR_SETTINGS, activeTool: "paint" as const,
+    brushColor: null, visibleColorId: null, canUndo: false, canRedo: false, canReset: false,
+    onToolChange: vi.fn(), onMirror: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(),
+    onReset: vi.fn(), onCellAction: vi.fn()
+  };
+}
+
+function pattern(): BeadPattern {
+  return {
+    width: 1, height: 1, cells: [], palette: [], colorCounts: {},
+    canvasCells: 1, emptyCells: 0, totalBeads: 0,
+    board: { width: 1, height: 1, columns: 1, rows: 1, total: 1 }
+  };
+}
+
+function suppressRendererDeprecation(): void {
+  const original = console.error;
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    if (args[0] === "react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer") return;
+    original(...args);
+  });
+}

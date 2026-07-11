@@ -1,6 +1,11 @@
 import { useEffect, useRef, type PointerEvent } from "react";
 import { renderPatternToCanvas } from "../lib/export/renderPatternCanvas";
 import { createPreviewRenderOptions } from "../lib/export/patternRenderPresets";
+import { fitCanvasCellSize } from "../lib/export/canvasSizing";
+import {
+  interpolateGridLine,
+  type GridPoint
+} from "../lib/editor/interpolateGridLine";
 import type { BeadPattern } from "../types/pattern";
 import type { PatternTool } from "../types/tools";
 
@@ -27,13 +32,14 @@ export function PatternCanvas({
 }: PatternCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPointerDownRef = useRef(false);
-  const lastCellKeyRef = useRef<string | null>(null);
-  const cellSize =
+  const previousCellRef = useRef<GridPoint | null>(null);
+  const displayCellSize =
     mode === "overview"
       ? Math.max(4, Math.min(10, Math.floor(620 / Math.max(pattern.width, pattern.height))))
       : showColorCode
         ? 24
         : 14;
+  const renderCellSize = fitCanvasCellSize(pattern.width, pattern.height, displayCellSize);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -43,29 +49,53 @@ export function PatternCanvas({
     }
 
     renderPatternToCanvas(canvas, pattern, createPreviewRenderOptions({
-      cellSize,
+      cellSize: renderCellSize,
       mode,
       showGrid,
       showColorCode,
       visibleColorId
     }));
-  }, [cellSize, mode, pattern, showColorCode, showGrid, visibleColorId]);
+  }, [mode, pattern, renderCellSize, showColorCode, showGrid, visibleColorId]);
 
-  function runCellAction(event: PointerEvent<HTMLCanvasElement>, allowDrag: boolean) {
+  function runInitialCellAction(event: PointerEvent<HTMLCanvasElement>) {
     const cell = getCellFromPointer(event);
 
     if (!cell) {
       return;
     }
 
-    const key = `${cell.x},${cell.y}`;
+    previousCellRef.current = cell;
+    onCellAction(cell.x, cell.y);
+  }
 
-    if (allowDrag && lastCellKeyRef.current === key) {
+  function runDragCellActions(event: PointerEvent<HTMLCanvasElement>) {
+    const currentCell = getCellFromPointer(event);
+    const previousCell = previousCellRef.current;
+
+    if (!currentCell || !previousCell) {
       return;
     }
 
-    lastCellKeyRef.current = key;
-    onCellAction(cell.x, cell.y);
+    if (currentCell.x === previousCell.x && currentCell.y === previousCell.y) {
+      return;
+    }
+
+    const segment = interpolateGridLine(previousCell, currentCell);
+
+    for (let index = 1; index < segment.length; index += 1) {
+      onCellAction(segment[index].x, segment[index].y);
+    }
+
+    previousCellRef.current = currentCell;
+  }
+
+  function resetStroke(event: PointerEvent<HTMLCanvasElement>) {
+    isPointerDownRef.current = false;
+    previousCellRef.current = null;
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   }
 
   function getCellFromPointer(event: PointerEvent<HTMLCanvasElement>) {
@@ -91,15 +121,15 @@ export function PatternCanvas({
       ref={canvasRef}
       className={`pattern-canvas tool-${activeTool}`}
       style={{
-        width: `${pattern.width * cellSize * (zoom / 100)}px`,
-        height: `${pattern.height * cellSize * (zoom / 100)}px`
+        width: `${pattern.width * displayCellSize * (zoom / 100)}px`,
+        height: `${pattern.height * displayCellSize * (zoom / 100)}px`
       }}
       onPointerDown={(event) => {
         event.preventDefault();
         isPointerDownRef.current = true;
-        lastCellKeyRef.current = null;
+        previousCellRef.current = null;
         event.currentTarget.setPointerCapture(event.pointerId);
-        runCellAction(event, false);
+        runInitialCellAction(event);
       }}
       onPointerMove={(event) => {
         if (!isPointerDownRef.current || (activeTool !== "paint" && activeTool !== "erase")) {
@@ -107,20 +137,11 @@ export function PatternCanvas({
         }
 
         event.preventDefault();
-        runCellAction(event, true);
+        runDragCellActions(event);
       }}
-      onPointerUp={(event) => {
-        isPointerDownRef.current = false;
-        lastCellKeyRef.current = null;
-
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-      }}
-      onPointerLeave={() => {
-        isPointerDownRef.current = false;
-        lastCellKeyRef.current = null;
-      }}
+      onPointerUp={resetStroke}
+      onPointerCancel={resetStroke}
+      onPointerLeave={() => undefined}
       aria-label={`${pattern.width} x ${pattern.height} 拼豆图纸`}
     />
   );
