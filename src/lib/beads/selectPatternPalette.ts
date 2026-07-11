@@ -1,12 +1,14 @@
 import { deltaE76, findNearestPerceptualColor, rgbToLab } from "../color/lab";
 import type { BeadColor } from "../../types/bead";
-import type { GridSample } from "../../types/processing";
+import type { GridColorCandidate, GridSample } from "../../types/processing";
 import type { ImageMode } from "../../types/settings";
 
 type WeightedPaletteColor = {
   color: BeadColor;
   weight: number;
   protected: boolean;
+  exact: boolean;
+  paletteIndex: number;
 };
 
 export function selectPatternPalette(
@@ -21,6 +23,7 @@ export function selectPatternPalette(
 
   const hitMap = new Map<string, WeightedPaletteColor>();
   const nearestCache = new Map<string, BeadColor>();
+  const paletteIndexes = new Map(basePalette.map((color, index) => [color.id, index]));
 
   for (const row of samples) {
     for (const sample of row) {
@@ -43,16 +46,20 @@ export function selectPatternPalette(
         const color = findNearestPerceptualColor(candidate.rgb, basePalette, nearestCache);
         const candidateWeight =
           candidate.score * (index === 0 ? 1 : 0.35) * (candidate.protected ? 1.3 : 1);
+        const exact = isExactBackgroundCandidate(candidate);
         const existing = hitMap.get(color.id);
 
         if (existing) {
           existing.weight += candidateWeight;
           existing.protected ||= candidate.protected;
+          existing.exact ||= exact;
         } else {
           hitMap.set(color.id, {
             color,
             weight: candidateWeight,
-            protected: candidate.protected
+            protected: candidate.protected,
+            exact,
+            paletteIndex: paletteIndexes.get(color.id) ?? basePalette.length
           });
         }
       }
@@ -60,13 +67,13 @@ export function selectPatternPalette(
   }
 
   const clusters: WeightedPaletteColor[] = [];
-  const hits = [...hitMap.values()].sort(
-    (a, b) => Number(b.protected) - Number(a.protected) || b.weight - a.weight
-  );
+  const hits = [...hitMap.values()].sort(compareWeightedColors);
 
   for (const hit of hits) {
-    const cluster = clusters.find((item) =>
-      areVisuallyEquivalent(item.color, hit.color, imageMode)
+    const cluster = clusters.find(
+      (item) =>
+        !(item.exact && hit.exact) &&
+        areVisuallyEquivalent(item.color, hit.color, imageMode)
     );
 
     if (!cluster) {
@@ -77,7 +84,10 @@ export function selectPatternPalette(
     cluster.weight += hit.weight;
     cluster.protected ||= hit.protected;
 
-    if (shouldReplaceRepresentative(cluster.color, hit.color, hit.weight, cluster.weight)) {
+    if (
+      !cluster.exact &&
+      shouldReplaceRepresentative(cluster.color, hit.color, hit.weight, cluster.weight)
+    ) {
       cluster.color = hit.color;
     }
   }
@@ -94,11 +104,27 @@ export function selectPatternPalette(
     return !isNeutral || cluster.weight / totalClusterWeight >= 0.012;
   });
   const selected = (eligibleClusters.length > 0 ? eligibleClusters : clusters)
-    .sort((a, b) => Number(b.protected) - Number(a.protected) || b.weight - a.weight)
+    .sort(compareWeightedColors)
     .slice(0, Math.max(1, Math.floor(maxColors)))
     .map((cluster) => cluster.color);
 
   return selected.length > 0 ? selected : [basePalette[0]];
+}
+
+export function isExactBackgroundCandidate(
+  candidate: GridColorCandidate | undefined
+): candidate is GridColorCandidate {
+  return candidate?.kind === "background" && candidate.protected;
+}
+
+function compareWeightedColors(a: WeightedPaletteColor, b: WeightedPaletteColor): number {
+  return (
+    Number(b.exact) - Number(a.exact) ||
+    Number(b.protected) - Number(a.protected) ||
+    b.weight - a.weight ||
+    a.paletteIndex - b.paletteIndex ||
+    a.color.id.localeCompare(b.color.id)
+  );
 }
 
 function areVisuallyEquivalent(a: BeadColor, b: BeadColor, imageMode: ImageMode): boolean {

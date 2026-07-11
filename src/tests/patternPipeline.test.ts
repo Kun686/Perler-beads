@@ -270,6 +270,76 @@ describe("background mode parity", () => {
       }
     }
   );
+
+  test("keeps every small custom-filled background cell on its exact purchasing identity", () => {
+    const customPalette = [
+      color("A1", "A1", "#F13D4A", { r: 241, g: 61, b: 74 }),
+      color("B1", "B1", "#1557A8", { r: 21, g: 87, b: 168 })
+    ];
+    const source = grid(10, 10, () => sample("color", { r: 21, g: 87, b: 168 }, true));
+    const prepared = applyBackgroundMode(
+      source,
+      backgroundAnalysis(10, 10, [[0, 0], [9, 9]]),
+      "color",
+      { r: 241, g: 61, b: 74 }
+    );
+    const pattern = generatePatternFromSamples(
+      prepared,
+      {
+        ...settings,
+        width: 10,
+        height: 10,
+        maxColors: 2,
+        imageMode: "photo",
+        backgroundMode: "color",
+        backgroundColor: "#F13D4A",
+        smallColorMergeCount: 3
+      },
+      customPalette
+    );
+
+    for (const [x, y] of [[0, 0], [9, 9]] as const) {
+      expect(pattern.cells[y][x]).toMatchObject({
+        colorId: "A1",
+        code: "A1",
+        hex: "#F13D4A"
+      });
+    }
+    expect(pattern.palette.map((item) => item.id)).toEqual(["A1", "B1"]);
+    expect(pattern.colorCounts).toEqual({ A1: 2, B1: 98 });
+  });
+
+  test("pins white-beads cells to actual white instead of a dominant near-white", () => {
+    const whitePalette = [
+      color("actual-white", "W1", "#FFFFFF", { r: 255, g: 255, b: 255 }),
+      color("near-white", "W2", "#F6F6F2", { r: 246, g: 246, b: 242 })
+    ];
+    const source = grid(10, 10, () => sample("color", { r: 246, g: 246, b: 242 }, true));
+    const prepared = applyBackgroundMode(
+      source,
+      backgroundAnalysis(10, 10, [[0, 0]]),
+      "white-beads",
+      { r: 0, g: 0, b: 0 }
+    );
+    const pattern = generatePatternFromSamples(
+      prepared,
+      {
+        ...settings,
+        width: 10,
+        height: 10,
+        maxColors: 2,
+        backgroundMode: "white-beads"
+      },
+      whitePalette
+    );
+
+    expect(pattern.cells[0][0]).toMatchObject({
+      colorId: "actual-white",
+      code: "W1",
+      hex: "#FFFFFF"
+    });
+    expect(pattern.colorCounts).toEqual({ "actual-white": 100 });
+  });
 });
 
 function grid(
@@ -321,6 +391,26 @@ function sharedAnalysis(): BackgroundAnalysis {
     confidence: 0.9,
     backgroundCells: 3,
     foregroundCells: 3
+  };
+}
+
+function backgroundAnalysis(
+  width: number,
+  height: number,
+  backgroundCoordinates: Array<[number, number]>
+): BackgroundAnalysis {
+  const mask = Array.from({ length: height }, () => Array(width).fill(false));
+
+  for (const [x, y] of backgroundCoordinates) {
+    mask[y][x] = true;
+  }
+
+  return {
+    mask,
+    detectedColor: { r: 245, g: 35, b: 55 },
+    confidence: 1,
+    backgroundCells: backgroundCoordinates.length,
+    foregroundCells: width * height - backgroundCoordinates.length
   };
 }
 

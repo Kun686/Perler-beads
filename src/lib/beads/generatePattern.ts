@@ -7,7 +7,10 @@ import { resolveCartoonOutlineCandidates } from "../image/resolveCartoonOutlines
 import { cleanupCartoonPattern } from "./adaptiveCartoonCleanup";
 import { countColors } from "./countColors";
 import { refinePatternTopology } from "./refinePatternTopology";
-import { selectPatternPalette } from "./selectPatternPalette";
+import {
+  isExactBackgroundCandidate,
+  selectPatternPalette
+} from "./selectPatternPalette";
 import { splitBoards } from "./splitBoards";
 
 type PatternGenerationSettings = Omit<GeneratorSettings, "maxColors"> & {
@@ -37,7 +40,12 @@ export function generatePatternFromSamples(
     settings.imageMode === "cartoon"
       ? cleanupCartoonPattern(refinedCells, preparedSamples, selectedPalette, settings)
       : applyExplicitCleanup(refinedCells, settings, selectedPalette);
-  const colorCounts = countColors(cleanedCells);
+  const finalCells = restoreExactBackgroundCells(
+    cleanedCells,
+    preparedSamples,
+    basePalette
+  );
+  const colorCounts = countColors(finalCells);
   const usedColorIds = new Set(Object.keys(colorCounts));
   const canvasCells = settings.width * settings.height;
   const totalBeads = Object.values(colorCounts).reduce((sum, count) => sum + count, 0);
@@ -45,7 +53,7 @@ export function generatePatternFromSamples(
   return {
     width: settings.width,
     height: settings.height,
-    cells: cleanedCells,
+    cells: finalCells,
     palette: selectedPalette.filter((color) => usedColorIds.has(color.id)),
     colorCounts,
     canvasCells,
@@ -53,6 +61,32 @@ export function generatePatternFromSamples(
     totalBeads,
     board: splitBoards(settings.width, settings.height, settings.boardWidth, settings.boardHeight)
   };
+}
+
+function restoreExactBackgroundCells(
+  cells: PatternCell[][],
+  samples: GridSample[][],
+  basePalette: BeadColor[]
+): PatternCell[][] {
+  const nearestCache = new Map<string, BeadColor>();
+
+  return cells.map((row, y) =>
+    row.map((cell, x) => {
+      const candidate = samples[y]?.[x]?.candidates.find(isExactBackgroundCandidate);
+
+      if (!candidate) {
+        return cell;
+      }
+
+      const exactColor = findNearestPerceptualColor(
+        candidate.rgb,
+        basePalette,
+        nearestCache
+      );
+
+      return recolorCell(cell, exactColor);
+    })
+  );
 }
 
 export function generatePattern(
