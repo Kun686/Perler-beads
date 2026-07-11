@@ -33,7 +33,9 @@ describe("project setup", () => {
     expect(backgroundSource).toContain(
       "识别背景 ${analysis.backgroundCells} 格 · 保留主体 ${analysis.foregroundCells} 格"
     );
-    expect(backgroundSource).toContain("背景较复杂，建议使用保守识别或保留原背景");
+    expect(backgroundSource).toContain(
+      "背景较复杂，已自动使用保守识别；必要时请保留原背景。"
+    );
     expect(backgroundSource).toContain("role=\"radiogroup\"");
     expect(backgroundSource).toContain("role=\"radio\"");
     expect(backgroundSource).toContain("aria-checked");

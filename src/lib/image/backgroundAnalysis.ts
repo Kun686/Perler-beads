@@ -27,6 +27,9 @@ const SIDE_TOP = 1;
 const SIDE_RIGHT = 2;
 const SIDE_BOTTOM = 4;
 const SIDE_LEFT = 8;
+const BORDER_LINK_THRESHOLD = THRESHOLDS.conservative.local;
+const LOW_CONFIDENCE_THRESHOLD = 0.45;
+const RECTANGULAR_GRID_ERROR = "Background feature grid must be rectangular.";
 
 type BorderCoordinate = {
   x: number;
@@ -45,10 +48,17 @@ type BorderCluster = {
   b: number;
 };
 
+type BorderModel = {
+  cluster: BorderCluster;
+  support: Set<number>;
+};
+
 export function analyzeBackground(
   cells: BackgroundCellFeature[][],
   tolerance: BackgroundTolerance
 ): BackgroundAnalysis {
+  validateRectangularGrid(cells);
+
   const height = cells.length;
   const width = cells[0]?.length ?? 0;
   const mask = cells.map((row) => row.map(() => false));
@@ -65,10 +75,14 @@ export function analyzeBackground(
 
   const labs = cells.map((row) => row.map((cell) => rgbToLab(cell.rgb)));
   const border = gatherBorderCoordinates(width, height);
-  const dominant = findDominantBorderCluster(cells, labs, border);
+  const borderModel = findDominantBorderCluster(cells, labs, border);
+  const dominant = borderModel.cluster;
   const detectedColor = clusterRgb(dominant);
   const backgroundLab = clusterLab(dominant);
-  const thresholds = THRESHOLDS[tolerance];
+  const confidence = borderConfidence(dominant, border.length);
+  const effectiveTolerance =
+    confidence < LOW_CONFIDENCE_THRESHOLD ? "conservative" : tolerance;
+  const thresholds = THRESHOLDS[effectiveTolerance];
   const globalDistances = labs.map((row) =>
     row.map((lab) => deltaE76(lab, backgroundLab))
   );
@@ -98,6 +112,15 @@ export function analyzeBackground(
       }
 
       const cell = cells[neighbor.y][neighbor.x];
+
+      if (
+        isBorderCell(neighbor.x, neighbor.y, width, height) &&
+        !borderModel.support.has(neighbor.y * width + neighbor.x) &&
+        cell.transparentCoverage < 0.5
+      ) {
+        continue;
+      }
+
       const localDistance = deltaE76(
         labs[current.y][current.x],
         labs[neighbor.y][neighbor.x]
@@ -130,16 +153,28 @@ export function analyzeBackground(
   }
 
   const totalCells = width * height;
-  const dominantSupport = dominant.samples + countSides(dominant.sides);
-  const maximumSupport = border.length + 4;
 
   return {
     mask,
     detectedColor,
-    confidence: Math.min(1, Math.max(0, dominantSupport / maximumSupport)),
+    confidence,
     backgroundCells,
     foregroundCells: totalCells - backgroundCells
   };
+}
+
+function validateRectangularGrid(cells: BackgroundCellFeature[][]): void {
+  if (cells.length === 0) {
+    return;
+  }
+
+  const width = cells[0].length;
+
+  for (const row of cells) {
+    if (row.length !== width) {
+      throw new Error(RECTANGULAR_GRID_ERROR);
+    }
+  }
 }
 
 export function applyBackgroundMode(
@@ -250,18 +285,53 @@ function findDominantBorderCluster(
   cells: BackgroundCellFeature[][],
   labs: LabColor[][],
   border: BorderCoordinate[]
-): BorderCluster {
-  const clusters = new Map<string, BorderCluster>();
+): BorderModel {
+  const components: BorderModel[] = [];
+  const borderIndexes = new Map<number, number>();
+  const labBinIndexes = new Map<string, number[]>();
+  const visited = Array.from({ length: border.length }, () => false);
+  const width = cells[0].length;
 
-  for (const coordinate of border) {
-    const lab = labs[coordinate.y][coordinate.x];
-    const rgb = cells[coordinate.y][coordinate.x].rgb;
-    const key = `${Math.round(lab.l / 8)},${Math.round(lab.a / 10)},${Math.round(
-      lab.b / 10
-    )}`;
-    const cluster = clusters.get(key);
+  for (let index = 0; index < border.length; index += 1) {
+    const coordinate = border[index];
+    borderIndexes.set(coordinate.y * width + coordinate.x, index);
+    const binKey = labBinKey(labs[coordinate.y][coordinate.x]);
+    const matchingIndexes = labBinIndexes.get(binKey);
 
-    if (cluster) {
+    if (matchingIndexes) {
+      matchingIndexes.push(index);
+    } else {
+      labBinIndexes.set(binKey, [index]);
+    }
+  }
+
+  for (let startIndex = 0; startIndex < border.length; startIndex += 1) {
+    if (visited[startIndex]) {
+      continue;
+    }
+
+    const cluster: BorderCluster = {
+      samples: 0,
+      sides: 0,
+      red: 0,
+      green: 0,
+      blue: 0,
+      lightness: 0,
+      a: 0,
+      b: 0
+    };
+    const support = new Set<number>();
+    const queue = [startIndex];
+
+    visited[startIndex] = true;
+
+    for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
+      const index = queue[queueIndex];
+      const coordinate = border[index];
+      const rgb = cells[coordinate.y][coordinate.x].rgb;
+      const lab = labs[coordinate.y][coordinate.x];
+      const coordinateKey = coordinate.y * width + coordinate.x;
+
       cluster.samples += 1;
       cluster.sides |= coordinate.sides;
       cluster.red += rgb.r;
@@ -270,46 +340,77 @@ function findDominantBorderCluster(
       cluster.lightness += lab.l;
       cluster.a += lab.a;
       cluster.b += lab.b;
-    } else {
-      clusters.set(key, {
-        samples: 1,
-        sides: coordinate.sides,
-        red: rgb.r,
-        green: rgb.g,
-        blue: rgb.b,
-        lightness: lab.l,
-        a: lab.a,
-        b: lab.b
-      });
+      support.add(coordinateKey);
+
+      const binKey = labBinKey(lab);
+      const matchingIndexes = labBinIndexes.get(binKey);
+
+      if (matchingIndexes) {
+        labBinIndexes.delete(binKey);
+
+        for (const matchingIndex of matchingIndexes) {
+          if (!visited[matchingIndex]) {
+            visited[matchingIndex] = true;
+            queue.push(matchingIndex);
+          }
+        }
+      }
+
+      for (const neighbor of orthogonalNeighbors(
+        coordinate.x,
+        coordinate.y,
+        width,
+        cells.length
+      )) {
+        const neighborIndex = borderIndexes.get(neighbor.y * width + neighbor.x);
+
+        if (neighborIndex === undefined || visited[neighborIndex]) {
+          continue;
+        }
+
+        if (deltaE76(lab, labs[neighbor.y][neighbor.x]) > BORDER_LINK_THRESHOLD) {
+          continue;
+        }
+
+        visited[neighborIndex] = true;
+        queue.push(neighborIndex);
+      }
     }
+
+    components.push({ cluster, support });
   }
 
-  let dominant = clusters.values().next().value as BorderCluster;
+  let dominant = components[0];
 
-  for (const cluster of clusters.values()) {
-    if (isWiderCluster(cluster, dominant)) {
-      dominant = cluster;
+  for (const component of components.slice(1)) {
+    if (isWiderCluster(component.cluster, dominant.cluster)) {
+      dominant = component;
     }
   }
 
   return dominant;
 }
 
+function labBinKey(lab: LabColor): string {
+  return `${Math.round(lab.l / 8)},${Math.round(lab.a / 10)},${Math.round(
+    lab.b / 10
+  )}`;
+}
+
 function isWiderCluster(candidate: BorderCluster, current: BorderCluster): boolean {
   const candidateSides = countSides(candidate.sides);
   const currentSides = countSides(current.sides);
-  const candidateScore = candidate.samples + candidateSides;
-  const currentScore = current.samples + currentSides;
-
-  if (candidateScore !== currentScore) {
-    return candidateScore > currentScore;
-  }
 
   if (candidateSides !== currentSides) {
     return candidateSides > currentSides;
   }
 
   return candidate.samples > current.samples;
+}
+
+function borderConfidence(cluster: BorderCluster, borderCells: number): number {
+  const support = cluster.samples + countSides(cluster.sides);
+  return Math.min(1, Math.max(0, support / (borderCells + 4)));
 }
 
 function clusterRgb(cluster: BorderCluster): RgbColor {
@@ -387,6 +488,15 @@ function orthogonalNeighbors(
   if (x > 0) neighbors.push({ x: x - 1, y });
 
   return neighbors;
+}
+
+function isBorderCell(
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): boolean {
+  return x === 0 || y === 0 || x === width - 1 || y === height - 1;
 }
 
 function fillOneCellHoles(

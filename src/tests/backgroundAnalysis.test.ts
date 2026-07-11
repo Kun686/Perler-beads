@@ -199,6 +199,56 @@ function competingBorderClusterGrid(): BackgroundCellFeature[][] {
   return grid;
 }
 
+function smoothThreeSideBackgroundGrid(): BackgroundCellFeature[][] {
+  const width = 20;
+  const height = 20;
+  const grid = featureGrid(width, height, feature(gray(122)));
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 1; x < width; x += 1) {
+      const horizontal = (50 * (x - 1)) / (width - 2);
+      const vertical = (50 * y) / (height - 1);
+      grid[y][x] = feature(gray(Math.round(140 + horizontal + vertical)));
+    }
+  }
+
+  return grid;
+}
+
+function lowConfidenceFallbackGrid(): BackgroundCellFeature[][] {
+  const grid = competingBorderClusterGrid();
+
+  for (let y = 1; y <= 2; y += 1) {
+    for (let x = 1; x <= 2; x += 1) {
+      grid[y][x] = feature(gray(200));
+    }
+  }
+
+  return grid;
+}
+
+function lowConfidenceOpenGrid(): BackgroundCellFeature[][] {
+  const grid = featureGrid(5, 5, feature(gray(0), { outlineCoverage: 1 }));
+  let borderIndex = 0;
+
+  for (let y = 0; y < 5; y += 1) {
+    for (let x = 0; x < 5; x += 1) {
+      if (x === 0 || y === 0 || x === 4 || y === 4) {
+        grid[y][x] = feature(gray(borderIndex * 16), { outlineCoverage: 1 });
+        borderIndex += 1;
+      }
+    }
+  }
+
+  grid[0][0] = feature(gray(200));
+  grid[0][1] = feature(gray(200));
+  grid[1][1] = feature(gray(200));
+  grid[1][2] = feature(gray(200));
+  grid[2][1] = feature(gray(200));
+
+  return grid;
+}
+
 function colorSample(rgb: RgbColor, isEmpty = false): GridSample {
   return {
     candidates: isEmpty
@@ -233,6 +283,31 @@ function modeAnalysis(mask: boolean[][]): BackgroundAnalysis {
 }
 
 describe("background analysis", () => {
+  test("rejects non-rectangular feature grids before analysis", () => {
+    const cell = whiteFeature();
+    const invalidGrids = [
+      [[cell, cell], [cell]],
+      [[], [cell]],
+      [[cell], [cell, cell], [cell]]
+    ];
+
+    for (const grid of invalidGrids) {
+      expect(() => analyzeBackground(grid, "balanced")).toThrowError(
+        "Background feature grid must be rectangular."
+      );
+    }
+  });
+
+  test("accepts an empty feature grid as a zero-cell result", () => {
+    expect(analyzeBackground([], "balanced")).toEqual({
+      mask: [],
+      detectedColor: { r: 0, g: 0, b: 0 },
+      confidence: 0,
+      backgroundCells: 0,
+      foregroundCells: 0
+    });
+  });
+
   test("marks transparent edge-connected cells as background", () => {
     const grid = featureGrid(7, 7, whiteFeature({ transparentCoverage: 1 }));
     const result = analyzeBackground(grid, "balanced");
@@ -420,6 +495,59 @@ describe("background analysis", () => {
     expect(first.mask[0][1]).toBe(false);
     expect(first.confidence).toBe(0.25);
     expect(first).toEqual(second);
+  });
+
+  test("prefers a smooth three-side background over a uniform one-edge neutral subject", () => {
+    const grid = smoothThreeSideBackgroundGrid();
+    const first = analyzeBackground(grid, "balanced");
+    const second = analyzeBackground(grid, "balanced");
+
+    expect(first.mask.every((row) => row.every(Boolean))).toBe(false);
+    expect(first.detectedColor.r).toBeGreaterThan(140);
+    expect(first.mask.every((row) => row[0] === false)).toBe(true);
+    expect(first.mask[0][19]).toBe(true);
+    expect(first.mask[19][19]).toBe(true);
+    expect(first.backgroundCells).toBe(380);
+    expect(first.confidence).toBe(0.7375);
+    expect(first).toEqual(second);
+  });
+
+  test("uses conservative thresholds for every requested low-confidence tolerance", () => {
+    const grid = lowConfidenceFallbackGrid();
+    const conservative = analyzeBackground(grid, "conservative");
+    const balanced = analyzeBackground(grid, "balanced");
+    const broad = analyzeBackground(grid, "broad");
+
+    expect(conservative.confidence).toBeLessThan(0.45);
+    expect(balanced.confidence).toBe(conservative.confidence);
+    expect(broad.confidence).toBe(conservative.confidence);
+    expect(balanced.mask).toEqual(conservative.mask);
+    expect(broad.mask).toEqual(conservative.mask);
+    expect(balanced.backgroundCells).toBe(conservative.backgroundCells);
+    expect(broad.backgroundCells).toBe(conservative.backgroundCells);
+    expect(broad.backgroundCells).toBeLessThan(16);
+  });
+
+  test("computes low confidence from border support before flood results", () => {
+    const openGrid = lowConfidenceOpenGrid();
+    const protectedGrid = lowConfidenceOpenGrid();
+
+    for (const [x, y] of [
+      [1, 1],
+      [2, 1],
+      [1, 2]
+    ]) {
+      protectedGrid[y][x] = feature(protectedGrid[y][x].rgb, {
+        outlineCoverage: 1
+      });
+    }
+
+    const open = analyzeBackground(openGrid, "broad");
+    const protectedResult = analyzeBackground(protectedGrid, "broad");
+
+    expect(open.backgroundCells).toBeGreaterThan(protectedResult.backgroundCells);
+    expect(open.confidence).toBeLessThan(0.45);
+    expect(protectedResult.confidence).toBe(open.confidence);
   });
 });
 
