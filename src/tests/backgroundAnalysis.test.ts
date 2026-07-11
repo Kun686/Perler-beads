@@ -3,6 +3,7 @@ import { deltaE76, rgbToLab } from "../lib/color/lab";
 import { analyzeBackground } from "../lib/image/backgroundAnalysis";
 import type { BackgroundCellFeature } from "../types/processing";
 import type { RgbColor } from "../types/bead";
+import type { BackgroundTolerance } from "../types/settings";
 
 function feature(
   rgb: RgbColor,
@@ -33,11 +34,13 @@ function featureGrid(
   );
 }
 
-function enclosedWhiteFeatureGrid(): BackgroundCellFeature[][] {
+function enclosedWhiteFeatureGrid(
+  outlineCoverage: number
+): BackgroundCellFeature[][] {
   const grid = featureGrid(7, 7, whiteFeature());
   const outline = feature(
     { r: 248, g: 248, b: 248 },
-    { outlineCoverage: 0.25 }
+    { outlineCoverage }
   );
 
   for (let index = 2; index <= 4; index += 1) {
@@ -96,29 +99,73 @@ function distanceFrom(background: RgbColor, candidate: RgbColor): number {
   return deltaE76(rgbToLab(background), rgbToLab(candidate));
 }
 
-function strongThresholdGrid(): BackgroundCellFeature[][] {
-  const grid = borderedBarrierGrid(11, 5, gray(200));
+type ThresholdBoundary = {
+  mode: BackgroundTolerance;
+  strong: { threshold: number; inside: number; outside: number };
+  weak: { threshold: number; inside: number; outside: number };
+  local: {
+    threshold: number;
+    anchor: number;
+    inside: number;
+    outside: number;
+  };
+};
+
+const THRESHOLD_BOUNDARIES = [
+  {
+    mode: "conservative",
+    strong: { threshold: 5, inside: 187, outside: 186 },
+    weak: { threshold: 10, inside: 173, outside: 172 },
+    local: { threshold: 5, anchor: 178, inside: 167, outside: 164 }
+  },
+  {
+    mode: "balanced",
+    strong: { threshold: 8, inside: 179, outside: 178 },
+    weak: { threshold: 18, inside: 152, outside: 151 },
+    local: { threshold: 8, anchor: 156, inside: 137, outside: 135 }
+  },
+  {
+    mode: "broad",
+    strong: { threshold: 12, inside: 168, outside: 167 },
+    weak: { threshold: 28, inside: 126, outside: 125 },
+    local: { threshold: 12, anchor: 130, inside: 102, outside: 99 }
+  }
+] satisfies ThresholdBoundary[];
+
+function strongBoundaryGrid(inside: number, outside: number): BackgroundCellFeature[][] {
+  const grid = borderedBarrierGrid(7, 5, gray(200));
   const barrier = feature(gray(0), { outlineCoverage: 1 });
 
-  for (const x of [1, 3, 5, 7, 9]) {
+  for (const x of [1, 3, 5]) {
     grid[0][x] = barrier;
   }
 
-  grid[0][2] = feature(gray(187));
-  grid[0][4] = feature(gray(186));
-  grid[0][6] = feature(gray(178));
-  grid[0][8] = feature(gray(167));
+  grid[0][2] = feature(gray(inside));
+  grid[0][4] = feature(gray(outside));
 
   return grid;
 }
 
-function weakThresholdGrid(): BackgroundCellFeature[][] {
-  const grid = borderedBarrierGrid(11, 5, gray(200));
+function weakBoundaryGrid(inside: number, outside: number): BackgroundCellFeature[][] {
+  const grid = borderedBarrierGrid(7, 5, gray(200));
 
-  grid[1][2] = feature(gray(173));
-  grid[1][4] = feature(gray(152));
-  grid[1][6] = feature(gray(126));
-  grid[1][8] = feature(gray(125));
+  grid[1][2] = feature(gray(inside));
+  grid[1][4] = feature(gray(outside));
+
+  return grid;
+}
+
+function localBoundaryGrid(
+  anchor: number,
+  inside: number,
+  outside: number
+): BackgroundCellFeature[][] {
+  const grid = borderedBarrierGrid(7, 5, gray(200));
+
+  grid[1][2] = feature(gray(anchor));
+  grid[2][2] = feature(gray(inside));
+  grid[1][4] = feature(gray(anchor));
+  grid[2][4] = feature(gray(outside));
 
   return grid;
 }
@@ -198,12 +245,20 @@ describe("background analysis", () => {
     expect(result.backgroundCells).toBe(32);
   });
 
-  test("does not cross a closed dark outline into enclosed white", () => {
-    const grid = enclosedWhiteFeatureGrid();
-    const result = analyzeBackground(grid, "balanced");
+  test("uses outline coverage at the exact boundary to block an enclosure", () => {
+    const protectedResult = analyzeBackground(
+      enclosedWhiteFeatureGrid(0.25),
+      "balanced"
+    );
+    const belowBoundaryResult = analyzeBackground(
+      enclosedWhiteFeatureGrid(0.249),
+      "balanced"
+    );
 
-    expect(result.mask[0][0]).toBe(true);
-    expect(result.mask[3][3]).toBe(false);
+    expect(protectedResult.mask[0][0]).toBe(true);
+    expect(protectedResult.mask[3][3]).toBe(false);
+    expect(belowBoundaryResult.mask[2][3]).toBe(true);
+    expect(belowBoundaryResult.mask[3][3]).toBe(true);
   });
 
   test("does not classify a saturated subject touching one edge as background", () => {
@@ -215,49 +270,84 @@ describe("background analysis", () => {
     expect(result.mask[6][0]).toBe(true);
   });
 
-  test("applies exact strong thresholds to isolated border seeds", () => {
-    const background = gray(200);
-    const distances = [187, 186, 178, 167].map((value) =>
-      distanceFrom(background, gray(value))
-    );
-    expect(distances[0]).toBeLessThanOrEqual(5);
-    expect(distances[1]).toBeGreaterThan(5);
-    expect(distances[1]).toBeLessThanOrEqual(8);
-    expect(distances[2]).toBeGreaterThan(8);
-    expect(distances[2]).toBeLessThanOrEqual(12);
-    expect(distances[3]).toBeGreaterThan(12);
+  for (const boundary of THRESHOLD_BOUNDARIES) {
+    test(`${boundary.mode} strong threshold ${boundary.strong.threshold} has exact seed boundaries`, () => {
+      const background = gray(200);
+      const insideDistance = distanceFrom(background, gray(boundary.strong.inside));
+      const outsideDistance = distanceFrom(background, gray(boundary.strong.outside));
 
-    const grid = strongThresholdGrid();
-    const conservative = analyzeBackground(grid, "conservative").backgroundCells;
-    const balanced = analyzeBackground(grid, "balanced").backgroundCells;
-    const broad = analyzeBackground(grid, "broad").backgroundCells;
+      expect(insideDistance).toBeGreaterThan(boundary.strong.threshold - 1);
+      expect(insideDistance).toBeLessThanOrEqual(boundary.strong.threshold);
+      expect(outsideDistance).toBeGreaterThan(boundary.strong.threshold);
+      expect(outsideDistance).toBeLessThanOrEqual(boundary.strong.threshold + 1);
 
-    expect(conservative).toBe(20);
-    expect(balanced).toBe(21);
-    expect(broad).toBe(22);
-  });
+      const result = analyzeBackground(
+        strongBoundaryGrid(boundary.strong.inside, boundary.strong.outside),
+        boundary.mode
+      );
 
-  test("applies exact weak thresholds with strictly increasing tolerance masks", () => {
-    const background = gray(200);
-    const distances = [173, 152, 126, 125].map((value) =>
-      distanceFrom(background, gray(value))
-    );
-    expect(distances[0]).toBeLessThanOrEqual(10);
-    expect(distances[1]).toBeGreaterThan(10);
-    expect(distances[1]).toBeLessThanOrEqual(18);
-    expect(distances[2]).toBeGreaterThan(18);
-    expect(distances[2]).toBeLessThanOrEqual(28);
-    expect(distances[3]).toBeGreaterThan(28);
+      expect(result.mask[0][2]).toBe(true);
+      expect(result.mask[0][4]).toBe(false);
+      expect(result.backgroundCells).toBe(16);
+    });
 
-    const grid = weakThresholdGrid();
-    const conservative = analyzeBackground(grid, "conservative").backgroundCells;
-    const balanced = analyzeBackground(grid, "balanced").backgroundCells;
-    const broad = analyzeBackground(grid, "broad").backgroundCells;
+    test(`${boundary.mode} weak threshold ${boundary.weak.threshold} has exact global boundaries`, () => {
+      const background = gray(200);
+      const insideDistance = distanceFrom(background, gray(boundary.weak.inside));
+      const outsideDistance = distanceFrom(background, gray(boundary.weak.outside));
 
-    expect(conservative).toBe(29);
-    expect(balanced).toBe(30);
-    expect(broad).toBe(31);
-  });
+      expect(insideDistance).toBeGreaterThan(boundary.weak.threshold - 1);
+      expect(insideDistance).toBeLessThanOrEqual(boundary.weak.threshold);
+      expect(insideDistance).toBeGreaterThan(boundary.local.threshold);
+      expect(outsideDistance).toBeGreaterThan(boundary.weak.threshold);
+      expect(outsideDistance).toBeLessThanOrEqual(boundary.weak.threshold + 1);
+
+      const result = analyzeBackground(
+        weakBoundaryGrid(boundary.weak.inside, boundary.weak.outside),
+        boundary.mode
+      );
+
+      expect(result.mask[1][2]).toBe(true);
+      expect(result.mask[1][4]).toBe(false);
+      expect(result.backgroundCells).toBe(21);
+    });
+
+    test(`${boundary.mode} local threshold ${boundary.local.threshold} has exact neighbor boundaries`, () => {
+      const background = gray(200);
+      const anchor = gray(boundary.local.anchor);
+      const inside = gray(boundary.local.inside);
+      const outside = gray(boundary.local.outside);
+      const anchorGlobalDistance = distanceFrom(background, anchor);
+      const insideGlobalDistance = distanceFrom(background, inside);
+      const outsideGlobalDistance = distanceFrom(background, outside);
+      const insideLocalDistance = distanceFrom(anchor, inside);
+      const outsideLocalDistance = distanceFrom(anchor, outside);
+
+      expect(anchorGlobalDistance).toBeGreaterThan(boundary.strong.threshold);
+      expect(anchorGlobalDistance).toBeLessThanOrEqual(boundary.weak.threshold);
+      expect(insideGlobalDistance).toBeGreaterThan(boundary.weak.threshold);
+      expect(outsideGlobalDistance).toBeGreaterThan(boundary.weak.threshold);
+      expect(insideLocalDistance).toBeGreaterThan(boundary.local.threshold - 1);
+      expect(insideLocalDistance).toBeLessThanOrEqual(boundary.local.threshold);
+      expect(outsideLocalDistance).toBeGreaterThan(boundary.local.threshold);
+      expect(outsideLocalDistance).toBeLessThanOrEqual(boundary.local.threshold + 1);
+
+      const result = analyzeBackground(
+        localBoundaryGrid(
+          boundary.local.anchor,
+          boundary.local.inside,
+          boundary.local.outside
+        ),
+        boundary.mode
+      );
+
+      expect(result.mask[1][2]).toBe(true);
+      expect(result.mask[2][2]).toBe(true);
+      expect(result.mask[1][4]).toBe(true);
+      expect(result.mask[2][4]).toBe(false);
+      expect(result.backgroundCells).toBe(23);
+    });
+  }
 
   test("fills an isolated one-cell hole without outline evidence", () => {
     const grid = featureGrid(5, 5, whiteFeature());
