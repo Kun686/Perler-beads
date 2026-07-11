@@ -45,7 +45,7 @@ export function validateSettings(settings: GeneratorSettings): ValidationResult 
   if (!BACKGROUND_TOLERANCES.has(settings.backgroundTolerance)) {
     return {
       ok: false,
-      message: "鑳屾櫙璇嗗埆鑼冨洿鏃犳晥銆俙"
+      message: "\u80cc\u666f\u8bc6\u522b\u8303\u56f4\u65e0\u6548\u3002"
     };
   }
 
