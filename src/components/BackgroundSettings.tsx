@@ -1,4 +1,5 @@
 import { Circle, CircleOff, Image as ImageIcon, Palette } from "lucide-react";
+import { useRef, type KeyboardEvent } from "react";
 import type { BeadColor } from "../types/bead";
 import type { BackgroundAnalysis } from "../types/processing";
 import type { BackgroundMode, BackgroundTolerance } from "../types/settings";
@@ -33,6 +34,28 @@ const tolerances: Array<{ value: BackgroundTolerance; label: string }> = [
   { value: "broad", label: "宽泛" }
 ];
 
+export function getNextBackgroundMode(
+  currentMode: BackgroundMode,
+  key: string
+): BackgroundMode | null {
+  const currentIndex = modes.findIndex(({ value }) => value === currentMode);
+
+  switch (key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      return modes[(currentIndex + 1) % modes.length].value;
+    case "ArrowLeft":
+    case "ArrowUp":
+      return modes[(currentIndex - 1 + modes.length) % modes.length].value;
+    case "Home":
+      return modes[0].value;
+    case "End":
+      return modes[modes.length - 1].value;
+    default:
+      return null;
+  }
+}
+
 export function BackgroundSettings({
   mode,
   tolerance,
@@ -41,12 +64,26 @@ export function BackgroundSettings({
   mappedColor,
   onChange
 }: BackgroundSettingsProps) {
+  const modeButtons = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleModeKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentMode: BackgroundMode) {
+    const nextMode = getNextBackgroundMode(currentMode, event.key);
+
+    if (!nextMode) {
+      return;
+    }
+
+    event.preventDefault();
+    onChange({ backgroundMode: nextMode });
+    modeButtons.current[modes.findIndex(({ value }) => value === nextMode)]?.focus();
+  }
+
   return (
     <section className="control-group background-settings" aria-labelledby="background-title">
       <h3 id="background-title">背景处理</h3>
 
       <div className="background-mode-grid" role="radiogroup" aria-label="背景处理方式">
-        {modes.map(({ value, label, Icon }) => {
+        {modes.map(({ value, label, Icon }, index) => {
           const isSelected = mode === value;
 
           return (
@@ -56,7 +93,12 @@ export function BackgroundSettings({
               className={`background-mode-button ${isSelected ? "selected" : ""}`}
               role="radio"
               aria-checked={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              ref={(element) => {
+                modeButtons.current[index] = element;
+              }}
               onClick={() => onChange({ backgroundMode: value })}
+              onKeyDown={(event) => handleModeKeyDown(event, value)}
             >
               <Icon size={20} aria-hidden="true" />
               <span>{label}</span>
@@ -105,7 +147,7 @@ export function BackgroundSettings({
             : "上传图片后显示背景识别结果"}
       </div>
 
-      {analysis && analysis.confidence < 0.45 ? (
+      {mode !== "preserve" && analysis && analysis.confidence < 0.45 ? (
         <p className="background-analysis-warning">
           背景较复杂，建议使用保守识别或保留原背景
         </p>
