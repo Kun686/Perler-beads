@@ -44,4 +44,17 @@ describe("project setup", () => {
     expect(settingsPanelSource).toContain("BackgroundSettings");
     expect(settingsPanelSource).not.toContain("const backgroundModes");
   });
+
+  test("keeps settings in the approved workbench workflow", () => {
+    const imageMode = settingsPanelSource.indexOf('id="mode-title"');
+    const background = settingsPanelSource.indexOf("<BackgroundSettings");
+    const size = settingsPanelSource.indexOf('id="size-title"');
+    const colorDetail = settingsPanelSource.indexOf('id="detail-title"');
+    const advanced = settingsPanelSource.indexOf('<details className="advanced-settings">');
+
+    expect([imageMode, background, size, colorDetail, advanced]).toEqual(
+      [...[imageMode, background, size, colorDetail, advanced]].sort((a, b) => a - b)
+    );
+    expect(settingsPanelSource).not.toContain("参数修改会自动更新图纸");
+  });
 });

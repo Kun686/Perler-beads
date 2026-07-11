@@ -87,6 +87,33 @@ export function SettingsPanel({
 
   return (
     <div className="settings-stack">
+      <section className="control-group" aria-labelledby="mode-title">
+        <h3 id="mode-title">图像模式</h3>
+        <div className="choice-grid two-up">
+          {imageModes.map((mode) => (
+            <button
+              key={mode.value}
+              type="button"
+              className={settings.imageMode === mode.value ? "selected" : ""}
+              aria-pressed={settings.imageMode === mode.value}
+              onClick={() => updateImageMode(mode.value)}
+            >
+              <strong>{mode.label}</strong>
+              <small>{mode.note}</small>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <BackgroundSettings
+        mode={settings.backgroundMode}
+        tolerance={settings.backgroundTolerance}
+        color={settings.backgroundColor}
+        analysis={backgroundAnalysis}
+        mappedColor={mappedBackgroundColor}
+        onChange={updateBackground}
+      />
+
       <section className="control-group" aria-labelledby="size-title">
         <div className="control-heading-row">
           <h3 id="size-title">成品尺寸</h3>
@@ -163,24 +190,6 @@ export function SettingsPanel({
         </dl>
       </section>
 
-      <section className="control-group" aria-labelledby="mode-title">
-        <h3 id="mode-title">图像模式</h3>
-        <div className="choice-grid two-up">
-          {imageModes.map((mode) => (
-            <button
-              key={mode.value}
-              type="button"
-              className={settings.imageMode === mode.value ? "selected" : ""}
-              aria-pressed={settings.imageMode === mode.value}
-              onClick={() => updateImageMode(mode.value)}
-            >
-              <strong>{mode.label}</strong>
-              <small>{mode.note}</small>
-            </button>
-          ))}
-        </div>
-      </section>
-
       <section className="control-group" aria-labelledby="detail-title">
         <h3 id="detail-title">颜色精度</h3>
         <div className="choice-grid three-up">
@@ -202,15 +211,6 @@ export function SettingsPanel({
           ))}
         </div>
       </section>
-
-      <BackgroundSettings
-        mode={settings.backgroundMode}
-        tolerance={settings.backgroundTolerance}
-        color={settings.backgroundColor}
-        analysis={backgroundAnalysis}
-        mappedColor={mappedBackgroundColor}
-        onChange={updateBackground}
-      />
 
       <details className="advanced-settings">
         <summary>高级设置</summary>
@@ -289,10 +289,12 @@ export function SettingsPanel({
       </details>
 
       {!validation.ok ? <p className="inline-warning">{validation.message}</p> : null}
-      <div className={`processing-status ${isGenerating ? "active" : ""}`} role="status">
-        <span className="processing-dot" aria-hidden="true" />
-        {isGenerating ? "正在自动优化图纸..." : "参数修改会自动更新图纸"}
-      </div>
+      {isGenerating ? (
+        <div className="processing-status active" role="status">
+          <span className="processing-dot" aria-hidden="true" />
+          正在自动优化图纸...
+        </div>
+      ) : null}
     </div>
   );
 }
