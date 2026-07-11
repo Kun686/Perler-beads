@@ -11,6 +11,7 @@ import type {
   BackgroundTolerance,
   CropMode,
   GeneratorSettings,
+  ImageMode,
   SamplingMode
 } from "../../types/settings";
 import { analyzeBackground, applyBackgroundMode } from "./backgroundAnalysis";
@@ -62,17 +63,26 @@ export function processImageToSamples(
   );
 
   const imageData = context.getImageData(0, 0, sampleWidth, sampleHeight);
-  const cellSamples = Array.from({ length: settings.height }, (_, y) =>
-    Array.from({ length: settings.width }, (_, x) =>
-      readCellSamples(imageData, x, y, sampleScale)
-    )
-  );
-  const sampler =
-    settings.imageMode === "photo" ? samplePhotoCell : sampleCartoonCell;
-  const samples = cellSamples.map((row) => row.map(sampler));
-  const features = cellSamples.map((row, y) =>
-    row.map((rawSamples, x) => backgroundFeature(rawSamples, samples[y][x]))
-  );
+  const samples: GridSample[][] = [];
+  const features: BackgroundCellFeature[][] = [];
+
+  for (let y = 0; y < settings.height; y += 1) {
+    const sampleRow: GridSample[] = [];
+    const featureRow: BackgroundCellFeature[] = [];
+
+    for (let x = 0; x < settings.width; x += 1) {
+      const processed = processCellSamples(
+        readCellSamples(imageData, x, y, sampleScale),
+        settings.imageMode
+      );
+      sampleRow.push(processed.sample);
+      featureRow.push(processed.feature);
+    }
+
+    samples.push(sampleRow);
+    features.push(featureRow);
+  }
+
   const background = analyzeBackground(features, settings.backgroundTolerance);
 
   return {
@@ -83,6 +93,19 @@ export function processImageToSamples(
       hexToRgb(settings.backgroundColor)
     ),
     background
+  };
+}
+
+export function processCellSamples(
+  samples: RgbaSample[],
+  imageMode: ImageMode
+): { sample: GridSample; feature: BackgroundCellFeature } {
+  const sample =
+    imageMode === "photo" ? samplePhotoCell(samples) : sampleCartoonCell(samples);
+
+  return {
+    sample,
+    feature: backgroundFeature(samples, sample)
   };
 }
 

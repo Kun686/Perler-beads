@@ -501,29 +501,48 @@ describe("background mode application", () => {
     }
   );
 
-  test("preserves source-transparent cells and deeply clones every sample", () => {
-    const samples = [[colorSample(sourceBackground), colorSample(white, true)]];
+  test("preserves source-transparent cells and deeply clones masked and unmasked paths", () => {
+    const samples = [[
+      colorSample(sourceBackground),
+      colorSample(white),
+      colorSample(white, true)
+    ]];
+    const original = samples.map((row) =>
+      row.map((sample) => ({
+        ...sample,
+        candidates: sample.candidates.map((candidate) => ({
+          ...candidate,
+          rgb: { ...candidate.rgb }
+        }))
+      }))
+    );
     const result = applyBackgroundMode(
       samples,
-      modeAnalysis([[true, true]]),
+      modeAnalysis([[true, false, true]]),
       "preserve",
       fill
     );
 
-    expect(result[0][1].isEmpty).toBe(true);
+    expect(result[0][2].isEmpty).toBe(true);
     expect(result).toEqual([
       [
         { ...samples[0][0], backgroundCoverage: 1 },
-        { ...samples[0][1], backgroundCoverage: 1 }
+        samples[0][1],
+        { ...samples[0][2], backgroundCoverage: 1 }
       ]
     ]);
     expect(result).not.toBe(samples);
     expect(result[0]).not.toBe(samples[0]);
-    expect(result[0][0]).not.toBe(samples[0][0]);
-    expect(result[0][0].candidates).not.toBe(samples[0][0].candidates);
-    expect(result[0][0].candidates[0].rgb).not.toBe(samples[0][0].candidates[0].rgb);
+
+    for (const x of [0, 1]) {
+      expect(result[0][x]).not.toBe(samples[0][x]);
+      expect(result[0][x].candidates).not.toBe(samples[0][x].candidates);
+      expect(result[0][x].candidates[0]).not.toBe(samples[0][x].candidates[0]);
+      expect(result[0][x].candidates[0].rgb).not.toBe(samples[0][x].candidates[0].rgb);
+    }
 
     result[0][0].candidates[0].rgb.r = 0;
-    expect(samples[0][0].candidates[0].rgb.r).toBe(210);
+    result[0][1].candidates[0].rgb.g = 0;
+    expect(samples).toEqual(original);
   });
 });

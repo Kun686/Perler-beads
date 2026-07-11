@@ -12,7 +12,6 @@ type ColorCluster = {
   blue: number;
   weight: number;
   chroma: number;
-  neutral: boolean;
 };
 
 const OUTLINE_RGB: RgbColor = { r: 0, g: 0, b: 0 };
@@ -50,8 +49,7 @@ export function sampleCartoonCell(samples: RgbaSample[]): GridSample {
       green: 0,
       blue: 0,
       weight: 0,
-      chroma: 0,
-      neutral: isNeutralWhite(lab, chroma)
+      chroma: 0
     };
 
     cluster.red += rgb.r * weight;
@@ -59,7 +57,6 @@ export function sampleCartoonCell(samples: RgbaSample[]): GridSample {
     cluster.blue += rgb.b * weight;
     cluster.weight += weight;
     cluster.chroma += chroma * weight;
-    cluster.neutral &&= isNeutralWhite(lab, chroma);
     clusters.set(key, cluster);
   }
 
@@ -85,9 +82,7 @@ export function sampleCartoonCell(samples: RgbaSample[]): GridSample {
   for (const cluster of clusters.values()) {
     const clusterCoverage = coverage(cluster.weight, totalWeight);
     const averageChroma = cluster.chroma / cluster.weight;
-    const emphasis = cluster.neutral
-      ? 0.18
-      : 1.15 + Math.min(0.85, averageChroma / 100);
+    const emphasis = 1.15 + Math.min(0.85, averageChroma / 100);
 
     candidates.push({
       kind: "color",
@@ -188,10 +183,6 @@ function candidateConfidence(candidates: GridColorCandidate[]): number {
 
 function isOutline(lab: LabColor, chroma: number): boolean {
   return lab.l <= 28 || (lab.l <= 53 && chroma <= 20);
-}
-
-function isNeutralWhite(lab: LabColor, chroma: number): boolean {
-  return lab.l >= 88 && chroma <= 18;
 }
 
 function labClusterKey(lab: LabColor): string {
