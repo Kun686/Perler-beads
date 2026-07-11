@@ -5,6 +5,21 @@ export type RgbaSample = RgbColor & {
   weight?: number;
 };
 
+export type BackgroundCellFeature = {
+  rgb: RgbColor;
+  transparentCoverage: number;
+  outlineCoverage: number;
+  saturatedCoverage: number;
+};
+
+export type BackgroundAnalysis = {
+  mask: boolean[][];
+  detectedColor: RgbColor;
+  confidence: number;
+  backgroundCells: number;
+  foregroundCells: number;
+};
+
 export type GridCandidateKind = "outline" | "background" | "color";
 
 export type GridColorCandidate = {
