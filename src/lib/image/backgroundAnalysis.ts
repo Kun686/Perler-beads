@@ -2,9 +2,13 @@ import { deltaE76, rgbToLab, type LabColor } from "../color/lab";
 import type { RgbColor } from "../../types/bead";
 import type {
   BackgroundAnalysis,
-  BackgroundCellFeature
+  BackgroundCellFeature,
+  GridSample
 } from "../../types/processing";
-import type { BackgroundTolerance } from "../../types/settings";
+import type {
+  BackgroundMode,
+  BackgroundTolerance
+} from "../../types/settings";
 
 const THRESHOLDS = {
   conservative: { strong: 5, weak: 10, local: 5 },
@@ -135,6 +139,73 @@ export function analyzeBackground(
     confidence: Math.min(1, Math.max(0, dominantSupport / maximumSupport)),
     backgroundCells,
     foregroundCells: totalCells - backgroundCells
+  };
+}
+
+export function applyBackgroundMode(
+  samples: GridSample[][],
+  analysis: BackgroundAnalysis,
+  mode: BackgroundMode,
+  fillColor: RgbColor
+): GridSample[][] {
+  return samples.map((row, y) =>
+    row.map((sample, x) => {
+      const cloned = cloneSample(sample);
+
+      if (!analysis.mask[y]?.[x]) {
+        return cloned;
+      }
+
+      if (mode === "preserve") {
+        return { ...cloned, backgroundCoverage: 1 };
+      }
+
+      if (mode === "empty") {
+        return emptyBackgroundSample();
+      }
+
+      return filledBackgroundSample(
+        mode === "white-beads" ? { r: 255, g: 255, b: 255 } : fillColor
+      );
+    })
+  );
+}
+
+function cloneSample(sample: GridSample): GridSample {
+  return {
+    ...sample,
+    candidates: sample.candidates.map((candidate) => ({
+      ...candidate,
+      rgb: { ...candidate.rgb }
+    }))
+  };
+}
+
+function emptyBackgroundSample(): GridSample {
+  return {
+    candidates: [],
+    confidence: 1,
+    edgeCoverage: 0,
+    backgroundCoverage: 1,
+    isEmpty: true
+  };
+}
+
+function filledBackgroundSample(rgb: RgbColor): GridSample {
+  return {
+    candidates: [
+      {
+        kind: "background",
+        rgb: { ...rgb },
+        coverage: 1,
+        score: 1,
+        protected: true
+      }
+    ],
+    confidence: 1,
+    edgeCoverage: 0,
+    backgroundCoverage: 1,
+    isEmpty: false
   };
 }
 

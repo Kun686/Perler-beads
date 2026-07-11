@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 import { deltaE76, rgbToLab } from "../lib/color/lab";
-import { analyzeBackground } from "../lib/image/backgroundAnalysis";
-import type { BackgroundCellFeature } from "../types/processing";
+import {
+  analyzeBackground,
+  applyBackgroundMode
+} from "../lib/image/backgroundAnalysis";
+import type {
+  BackgroundAnalysis,
+  BackgroundCellFeature,
+  GridSample
+} from "../types/processing";
 import type { RgbColor } from "../types/bead";
 import type { BackgroundTolerance } from "../types/settings";
 
@@ -189,6 +196,39 @@ function competingBorderClusterGrid(): BackgroundCellFeature[][] {
   grid[3][3] = feature({ r: 255, g: 0, b: 255 });
 
   return grid;
+}
+
+function colorSample(rgb: RgbColor, isEmpty = false): GridSample {
+  return {
+    candidates: isEmpty
+      ? []
+      : [
+          {
+            kind: "color",
+            rgb,
+            coverage: 1,
+            score: 1,
+            protected: false
+          }
+        ],
+    confidence: isEmpty ? 0 : 1,
+    edgeCoverage: 0,
+    backgroundCoverage: 0,
+    isEmpty
+  };
+}
+
+function modeAnalysis(mask: boolean[][]): BackgroundAnalysis {
+  const backgroundCells = mask.flat().filter(Boolean).length;
+  const totalCells = mask.reduce((sum, row) => sum + row.length, 0);
+
+  return {
+    mask,
+    detectedColor: { r: 210, g: 220, b: 230 },
+    confidence: 1,
+    backgroundCells,
+    foregroundCells: totalCells - backgroundCells
+  };
 }
 
 describe("background analysis", () => {
@@ -379,5 +419,111 @@ describe("background analysis", () => {
     expect(first.mask[0][1]).toBe(false);
     expect(first.confidence).toBe(0.25);
     expect(first).toEqual(second);
+  });
+});
+
+describe("background mode application", () => {
+  const white = { r: 255, g: 255, b: 255 };
+  const sourceBackground = { r: 210, g: 220, b: 230 };
+  const fill = { r: 38, g: 160, b: 120 };
+
+  test.each([
+    ["preserve", sourceBackground, false],
+    ["empty", undefined, true],
+    ["white-beads", white, false],
+    ["color", fill, false]
+  ] as const)("applies %s only to masked cells", (mode, expectedRgb, expectedEmpty) => {
+    const samples = [[colorSample(sourceBackground), colorSample(white)]];
+    const result = applyBackgroundMode(
+      samples,
+      modeAnalysis([[true, false]]),
+      mode,
+      fill
+    );
+
+    expect(result[0][0].isEmpty).toBe(expectedEmpty);
+    expect(result[0][0].candidates[0]?.rgb).toEqual(expectedRgb);
+    expect(result[0][0].backgroundCoverage).toBe(1);
+    expect(result[0][1]).toEqual(samples[0][1]);
+    expect(result[0][1].candidates[0].rgb).toEqual(white);
+
+    if (mode === "empty") {
+      expect(result[0][0]).toEqual({
+        candidates: [],
+        confidence: 1,
+        edgeCoverage: 0,
+        backgroundCoverage: 1,
+        isEmpty: true
+      });
+    } else if (mode === "white-beads" || mode === "color") {
+      expect(result[0][0].candidates).toEqual([
+        {
+          kind: "background",
+          rgb: expectedRgb,
+          coverage: 1,
+          score: 1,
+          protected: true
+        }
+      ]);
+    }
+  });
+
+  test.each(["preserve", "empty", "white-beads", "color"] as const)(
+    "keeps enclosed actual white unchanged in %s mode",
+    (mode) => {
+      const samples = [
+        [colorSample(sourceBackground), colorSample(sourceBackground), colorSample(sourceBackground)],
+        [colorSample(sourceBackground), colorSample(white), colorSample(sourceBackground)],
+        [colorSample(sourceBackground), colorSample(sourceBackground), colorSample(sourceBackground)]
+      ];
+      const result = applyBackgroundMode(
+        samples,
+        modeAnalysis([
+          [true, true, true],
+          [true, false, true],
+          [true, true, true]
+        ]),
+        mode,
+        fill
+      );
+
+      expect(result[1][1].candidates).toEqual([
+        {
+          kind: "color",
+          rgb: white,
+          coverage: 1,
+          score: 1,
+          protected: false
+        }
+      ]);
+      expect(result[1][1].isEmpty).toBe(false);
+      expect(result[1][1].backgroundCoverage).toBe(0);
+    }
+  );
+
+  test("preserves source-transparent cells and deeply clones every sample", () => {
+    const samples = [[colorSample(sourceBackground), colorSample(white, true)]];
+    const result = applyBackgroundMode(
+      samples,
+      modeAnalysis([[true, true]]),
+      "preserve",
+      fill
+    );
+
+    expect(result[0][1].isEmpty).toBe(true);
+    expect(result).toEqual([
+      [
+        { ...samples[0][0], backgroundCoverage: 1 },
+        { ...samples[0][1], backgroundCoverage: 1 }
+      ]
+    ]);
+    expect(result).not.toBe(samples);
+    expect(result[0]).not.toBe(samples[0]);
+    expect(result[0][0]).not.toBe(samples[0][0]);
+    expect(result[0][0].candidates).not.toBe(samples[0][0].candidates);
+    expect(result[0][0].candidates[0].rgb).not.toBe(samples[0][0].candidates[0].rgb);
+
+    result[0][0].candidates[0].rgb.r = 0;
+    expect(samples[0][0].candidates[0].rgb.r).toBe(210);
   });
 });

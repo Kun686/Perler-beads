@@ -38,8 +38,7 @@ export type GridSample = {
   isEmpty: boolean;
 };
 
-export type CartoonSamplingOptions = {
-  backgroundColor: RgbColor;
-  detectedBackgroundColor: RgbColor;
-  removeBackground: boolean;
+export type ProcessedImageSamples = {
+  samples: GridSample[][];
+  background: BackgroundAnalysis;
 };

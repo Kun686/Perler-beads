@@ -1,15 +1,90 @@
 import { rgbToLab } from "../color/lab";
 import type { RgbColor } from "../../types/bead";
-import type { GridSample, RgbaSample } from "../../types/processing";
-import type { BackgroundMode, CropMode, SamplingMode } from "../../types/settings";
-import { applyConnectedBackgroundMode, sampleCartoonCell } from "./cartoonSampling";
+import type {
+  BackgroundCellFeature,
+  GridSample,
+  ProcessedImageSamples,
+  RgbaSample
+} from "../../types/processing";
+import type {
+  BackgroundMode,
+  BackgroundTolerance,
+  CropMode,
+  GeneratorSettings,
+  SamplingMode
+} from "../../types/settings";
+import { analyzeBackground, applyBackgroundMode } from "./backgroundAnalysis";
+import { sampleCartoonCell, samplePhotoCell } from "./cartoonSampling";
 
 export type ResizeImageToGridOptions = {
   samplingMode?: SamplingMode;
   colorMergeThreshold?: number;
   removeBackground?: boolean;
   backgroundMode?: BackgroundMode;
+  backgroundTolerance?: BackgroundTolerance;
 };
+
+type ProcessingSettings = Pick<
+  GeneratorSettings,
+  | "width"
+  | "height"
+  | "cropMode"
+  | "imageMode"
+  | "backgroundMode"
+  | "backgroundColor"
+  | "backgroundTolerance"
+>;
+
+export function processImageToSamples(
+  image: HTMLImageElement,
+  settings: ProcessingSettings
+): ProcessedImageSamples {
+  const sampleScale = getSampleScale(settings.width, settings.height);
+  const sampleWidth = settings.width * sampleScale;
+  const sampleHeight = settings.height * sampleScale;
+  const canvas = document.createElement("canvas");
+  canvas.width = sampleWidth;
+  canvas.height = sampleHeight;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+
+  if (!context) {
+    throw new Error("Canvas 2D context is unavailable.");
+  }
+
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  drawImageToContext(
+    context,
+    image,
+    sampleWidth,
+    sampleHeight,
+    settings.cropMode
+  );
+
+  const imageData = context.getImageData(0, 0, sampleWidth, sampleHeight);
+  const cellSamples = Array.from({ length: settings.height }, (_, y) =>
+    Array.from({ length: settings.width }, (_, x) =>
+      readCellSamples(imageData, x, y, sampleScale)
+    )
+  );
+  const sampler =
+    settings.imageMode === "photo" ? samplePhotoCell : sampleCartoonCell;
+  const samples = cellSamples.map((row) => row.map(sampler));
+  const features = cellSamples.map((row, y) =>
+    row.map((rawSamples, x) => backgroundFeature(rawSamples, samples[y][x]))
+  );
+  const background = analyzeBackground(features, settings.backgroundTolerance);
+
+  return {
+    samples: applyBackgroundMode(
+      samples,
+      background,
+      settings.backgroundMode,
+      hexToRgb(settings.backgroundColor)
+    ),
+    background
+  };
+}
 
 export function resizeImageToGrid(
   image: HTMLImageElement,
@@ -31,12 +106,19 @@ export function resizeImageToGrid(
   const context = canvas.getContext("2d", { willReadFrequently: true });
 
   if (!context) {
-    throw new Error("当前浏览器不支持 Canvas 处理。");
+    throw new Error("Canvas 2D context is unavailable.");
   }
 
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
-  drawImageToContext(context, image, width, height, cropMode, backgroundColor);
+  drawImageToContext(
+    context,
+    image,
+    width,
+    height,
+    cropMode,
+    backgroundColor
+  );
 
   return context.getImageData(0, 0, width, height);
 }
@@ -49,40 +131,18 @@ export function resizeImageToSamples(
   backgroundColor: string,
   options: ResizeImageToGridOptions = {}
 ): GridSample[][] {
-  const sampleScale = getCartoonSampleScale(width, height);
-  const sampleWidth = width * sampleScale;
-  const sampleHeight = height * sampleScale;
-  const canvas = document.createElement("canvas");
-  canvas.width = sampleWidth;
-  canvas.height = sampleHeight;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const backgroundMode =
+    options.backgroundMode ?? (options.removeBackground ? "empty" : "white-beads");
 
-  if (!context) {
-    throw new Error("当前浏览器不支持 Canvas 处理。");
-  }
-
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = "high";
-  drawImageToContext(context, image, sampleWidth, sampleHeight, cropMode, "#ffffff");
-
-  const imageData = context.getImageData(0, 0, sampleWidth, sampleHeight);
-  const detectedBackgroundColor = detectDominantEdgeBackground(imageData);
-  const backgroundRgb = hexToRgb(backgroundColor);
-
-  const samples = Array.from({ length: height }, (_, y) =>
-    Array.from({ length: width }, (_, x) =>
-      sampleCartoonCell(readCellSamples(imageData, x, y, sampleScale), {
-        backgroundColor: backgroundRgb,
-        detectedBackgroundColor,
-        removeBackground: options.removeBackground ?? false
-      })
-    )
-  );
-
-  const backgroundMode = options.backgroundMode ??
-    (options.removeBackground ? "empty" : "white-beads");
-
-  return applyConnectedBackgroundMode(samples, backgroundMode, backgroundRgb);
+  return processImageToSamples(image, {
+    width,
+    height,
+    cropMode,
+    imageMode: options.samplingMode === "smooth" ? "photo" : "cartoon",
+    backgroundMode,
+    backgroundColor,
+    backgroundTolerance: options.backgroundTolerance ?? "balanced"
+  }).samples;
 }
 
 function drawImageToContext(
@@ -91,10 +151,14 @@ function drawImageToContext(
   width: number,
   height: number,
   cropMode: CropMode,
-  backgroundColor: string
+  backgroundColor?: string
 ): void {
-  context.fillStyle = backgroundColor;
-  context.fillRect(0, 0, width, height);
+  context.clearRect(0, 0, width, height);
+
+  if (backgroundColor) {
+    context.fillStyle = backgroundColor;
+    context.fillRect(0, 0, width, height);
+  }
 
   const sourceWidth = image.naturalWidth || image.width;
   const sourceHeight = image.naturalHeight || image.height;
@@ -144,10 +208,10 @@ function readCellSamples(
         localY < centerEnd;
 
       samples.push({
-        r: imageData.data[index] ?? 255,
-        g: imageData.data[index + 1] ?? 255,
-        b: imageData.data[index + 2] ?? 255,
-        a: imageData.data[index + 3] ?? 255,
+        r: imageData.data[index] ?? 0,
+        g: imageData.data[index + 1] ?? 0,
+        b: imageData.data[index + 2] ?? 0,
+        a: imageData.data[index + 3] ?? 0,
         weight: isCenter ? 1.2 : 1
       });
     }
@@ -156,45 +220,50 @@ function readCellSamples(
   return samples;
 }
 
-function detectDominantEdgeBackground(imageData: ImageData): RgbColor {
-  const clusters = new Map<
-    string,
-    { red: number; green: number; blue: number; count: number }
-  >();
-  const inset = Math.max(1, Math.floor(Math.min(imageData.width, imageData.height) * 0.04));
-  const points: Array<[number, number]> = [];
+function backgroundFeature(
+  samples: RgbaSample[],
+  sample: GridSample
+): BackgroundCellFeature {
+  let totalWeight = 0;
+  let opaqueWeight = 0;
+  let transparentWeight = 0;
+  let saturatedWeight = 0;
+  let red = 0;
+  let green = 0;
+  let blue = 0;
 
-  for (let offset = 0; offset < inset; offset += 1) {
-    for (let x = 0; x < imageData.width; x += Math.max(1, Math.floor(inset / 2))) {
-      points.push([x, offset], [x, imageData.height - 1 - offset]);
+  for (const pixel of samples) {
+    const sourceWeight = Math.max(0, pixel.weight ?? 1);
+    const alpha = Math.max(0, Math.min(255, pixel.a ?? 255)) / 255;
+    const visibleWeight = sourceWeight * alpha;
+    totalWeight += sourceWeight;
+    opaqueWeight += visibleWeight;
+    transparentWeight += sourceWeight * (1 - alpha);
+    red += pixel.r * visibleWeight;
+    green += pixel.g * visibleWeight;
+    blue += pixel.b * visibleWeight;
+
+    if (visibleWeight > 0) {
+      const lab = rgbToLab(pixel);
+
+      if (Math.hypot(lab.a, lab.b) >= 45) {
+        saturatedWeight += visibleWeight;
+      }
     }
-    for (let y = 0; y < imageData.height; y += Math.max(1, Math.floor(inset / 2))) {
-      points.push([offset, y], [imageData.width - 1 - offset, y]);
-    }
-  }
-
-  for (const [x, y] of points) {
-    const rgb = readImageDataPixel(imageData, x, y);
-    const lab = rgbToLab(rgb);
-    const key = `${Math.round(lab.l / 8)},${Math.round(lab.a / 10)},${Math.round(lab.b / 10)}`;
-    const cluster = clusters.get(key) ?? { red: 0, green: 0, blue: 0, count: 0 };
-    cluster.red += rgb.r;
-    cluster.green += rgb.g;
-    cluster.blue += rgb.b;
-    cluster.count += 1;
-    clusters.set(key, cluster);
-  }
-
-  const dominant = [...clusters.values()].sort((a, b) => b.count - a.count)[0];
-
-  if (!dominant) {
-    return { r: 255, g: 255, b: 255 };
   }
 
   return {
-    r: Math.round(dominant.red / dominant.count),
-    g: Math.round(dominant.green / dominant.count),
-    b: Math.round(dominant.blue / dominant.count)
+    rgb:
+      opaqueWeight > 0
+        ? {
+            r: clampChannel(red / opaqueWeight),
+            g: clampChannel(green / opaqueWeight),
+            b: clampChannel(blue / opaqueWeight)
+          }
+        : { r: 255, g: 255, b: 255 },
+    transparentCoverage: coverage(transparentWeight, totalWeight),
+    outlineCoverage: sample.edgeCoverage,
+    saturatedCoverage: coverage(saturatedWeight, totalWeight)
   };
 }
 
@@ -217,16 +286,7 @@ function samplesToImageData(samples: GridSample[][]): ImageData {
   return new ImageData(data, width, height);
 }
 
-function readImageDataPixel(imageData: ImageData, x: number, y: number): RgbColor {
-  const index = (y * imageData.width + x) * 4;
-  return {
-    r: imageData.data[index] ?? 255,
-    g: imageData.data[index + 1] ?? 255,
-    b: imageData.data[index + 2] ?? 255
-  };
-}
-
-function getCartoonSampleScale(width: number, height: number): number {
+function getSampleScale(width: number, height: number): number {
   const largest = Math.max(width, height);
   if (largest <= 80) return 10;
   if (largest <= 160) return 8;
@@ -240,4 +300,12 @@ function hexToRgb(hex: string): RgbColor {
     g: Number.parseInt(normalized.slice(2, 4), 16),
     b: Number.parseInt(normalized.slice(4, 6), 16)
   };
+}
+
+function coverage(weight: number, totalWeight: number): number {
+  return totalWeight <= 0 ? 0 : weight / totalWeight;
+}
+
+function clampChannel(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
 }
