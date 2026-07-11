@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { ShieldCheck } from "lucide-react";
 import { ColorStatsTable } from "../components/ColorStatsTable";
 import { ErrorMessage } from "../components/ErrorMessage";
@@ -33,6 +34,25 @@ import type { BeadPattern } from "../types/pattern";
 import type { BackgroundAnalysis } from "../types/processing";
 import type { GeneratorSettings } from "../types/settings";
 import type { PatternTool } from "../types/tools";
+
+type GeneratedOutputActions = {
+  setPatternHistory: Dispatch<SetStateAction<PatternHistoryState | null>>;
+  setBackgroundAnalysis: Dispatch<SetStateAction<BackgroundAnalysis | null>>;
+  setSelectedColorId: Dispatch<SetStateAction<string | null>>;
+  setIsGenerating: Dispatch<SetStateAction<boolean>>;
+};
+
+export function clearGeneratedOutput({
+  setPatternHistory,
+  setBackgroundAnalysis,
+  setSelectedColorId,
+  setIsGenerating
+}: GeneratedOutputActions): void {
+  setPatternHistory(null);
+  setBackgroundAnalysis(null);
+  setSelectedColorId(null);
+  setIsGenerating(false);
+}
 
 export default function App() {
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -90,6 +110,15 @@ export default function App() {
   }, [previewUrl]);
 
   function handleSettingsChange(nextSettings: GeneratorSettings) {
+    if (imageElement && !validateSettings(nextSettings).ok) {
+      clearGeneratedOutput({
+        setPatternHistory,
+        setBackgroundAnalysis,
+        setSelectedColorId,
+        setIsGenerating
+      });
+    }
+
     setSettings(nextSettings);
   }
 
@@ -101,8 +130,12 @@ export default function App() {
     }
 
     if (!settingsValidation.ok) {
-      setBackgroundAnalysis(null);
-      setIsGenerating(false);
+      clearGeneratedOutput({
+        setPatternHistory,
+        setBackgroundAnalysis,
+        setSelectedColorId,
+        setIsGenerating
+      });
       return;
     }
 
@@ -138,7 +171,12 @@ export default function App() {
         setErrorMessage(null);
       } catch (error) {
         if (!isCancelled) {
-          setBackgroundAnalysis(null);
+          clearGeneratedOutput({
+            setPatternHistory,
+            setBackgroundAnalysis,
+            setSelectedColorId,
+            setIsGenerating
+          });
           setErrorMessage(error instanceof Error ? error.message : "生成失败，请重试。");
         }
       } finally {

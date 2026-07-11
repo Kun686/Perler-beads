@@ -27,4 +27,10 @@ describe("generator presets", () => {
     expect(DEFAULT_GENERATOR_SETTINGS.backgroundTolerance).toBe("balanced");
     expect("removeBackground" in DEFAULT_GENERATOR_SETTINGS).toBe(false);
   });
+
+  test("does not retain settings ignored by the active pipeline", () => {
+    expect("dithering" in DEFAULT_GENERATOR_SETTINGS).toBe(false);
+    expect("colorMergeThreshold" in DEFAULT_GENERATOR_SETTINGS).toBe(false);
+    expect("samplingMode" in DEFAULT_GENERATOR_SETTINGS).toBe(false);
+  });
 });

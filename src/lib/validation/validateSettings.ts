@@ -49,13 +49,6 @@ export function validateSettings(settings: GeneratorSettings): ValidationResult 
     };
   }
 
-  if (!isIntegerBetween(settings.colorMergeThreshold, 0, 100)) {
-    return {
-      ok: false,
-      message: "颜色合并阈值必须是 0 到 100 的整数。"
-    };
-  }
-
   if (!isIntegerBetween(settings.smallColorMergeCount, 0, MAX_CLEANUP_THRESHOLD)) {
     return {
       ok: false,

@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  loadImageFromFile,
+  readImageDimensions
+} from "../lib/image/loadImage";
+
+const originalImage = globalThis.Image;
+const originalCreateObjectUrl = URL.createObjectURL;
+const originalRevokeObjectUrl = URL.revokeObjectURL;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  globalThis.Image = originalImage;
+  URL.createObjectURL = originalCreateObjectUrl;
+  URL.revokeObjectURL = originalRevokeObjectUrl;
+});
+
+describe("readImageDimensions", () => {
+  test.each([
+    ["PNG", png(4_000, 4_000), "image/png"],
+    ["JPEG", jpeg(4_000, 4_000), "image/jpeg"],
+    ["WebP VP8X", webpVp8x(4_000, 4_000), "image/webp"],
+    ["WebP VP8", webpVp8(4_000, 4_000), "image/webp"],
+    ["WebP VP8L", webpVp8l(4_000, 4_000), "image/webp"]
+  ])("parses boundary-sized %s dimensions", async (_label, bytes, type) => {
+    await expect(readImageDimensions(file(bytes, type))).resolves.toEqual({
+      width: 4_000,
+      height: 4_000
+    });
+  });
+
+  test.each([
+    ["PNG", png(4_001, 4_000), "image/png"],
+    ["JPEG", jpeg(4_001, 4_000), "image/jpeg"],
+    ["WebP", webpVp8x(4_001, 4_000), "image/webp"]
+  ])("rejects oversized %s before browser decode", async (_label, bytes, type) => {
+    const createObjectUrl = vi.fn(() => "blob:preview");
+    const ImageMock = vi.fn();
+    URL.createObjectURL = createObjectUrl;
+    globalThis.Image = ImageMock as unknown as typeof Image;
+
+    await expect(loadImageFromFile(file(bytes, type))).rejects.toThrow("1600");
+    expect(createObjectUrl).not.toHaveBeenCalled();
+    expect(ImageMock).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["truncated PNG", png(20, 20).slice(0, 23), "image/png"],
+    ["truncated JPEG", jpeg(20, 20).slice(0, 8), "image/jpeg"],
+    ["truncated WebP", webpVp8x(20, 20).slice(0, 22), "image/webp"],
+    ["unsupported bytes", new Uint8Array([1, 2, 3, 4]), "image/png"]
+  ])("fails malformed %s with a deterministic load error", async (_label, bytes, type) => {
+    await expect(readImageDimensions(file(bytes, type))).rejects.toThrow(
+      "Image header is malformed or unsupported."
+    );
+  });
+});
+
+describe("loadImageFromFile", () => {
+  test("retains the post-decode source pixel guard", async () => {
+    const revokeObjectUrl = vi.fn();
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = revokeObjectUrl;
+
+    class OversizedDecodedImage {
+      naturalWidth = 4_001;
+      naturalHeight = 4_000;
+      width = 4_001;
+      height = 4_000;
+      decoding = "auto";
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+
+    globalThis.Image = OversizedDecodedImage as unknown as typeof Image;
+
+    await expect(loadImageFromFile(file(png(20, 20), "image/png"))).rejects.toThrow("1600");
+    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:preview");
+  });
+});
+
+function file(bytes: Uint8Array, type: string): File {
+  return new File([Uint8Array.from(bytes).buffer], "fixture", { type });
+}
+
+function png(width: number, height: number): Uint8Array {
+  const bytes = new Uint8Array(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  bytes.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
+  new DataView(bytes.buffer).setUint32(16, width);
+  new DataView(bytes.buffer).setUint32(20, height);
+  return bytes;
+}
+
+function jpeg(width: number, height: number): Uint8Array {
+  return new Uint8Array([
+    0xff, 0xd8,
+    0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
+    0xff, 0xc0, 0x00, 0x0b, 0x08,
+    (height >>> 8) & 0xff, height & 0xff,
+    (width >>> 8) & 0xff, width & 0xff,
+    0x01, 0x01, 0x11, 0x00
+  ]);
+}
+
+function webpVp8x(width: number, height: number): Uint8Array {
+  const payload = new Uint8Array(10);
+  writeUint24(payload, 4, width - 1);
+  writeUint24(payload, 7, height - 1);
+  return webpChunk("VP8X", payload);
+}
+
+function webpVp8(width: number, height: number): Uint8Array {
+  const payload = new Uint8Array(10);
+  payload.set([0, 0, 0, 0x9d, 0x01, 0x2a], 0);
+  new DataView(payload.buffer).setUint16(6, width, true);
+  new DataView(payload.buffer).setUint16(8, height, true);
+  return webpChunk("VP8 ", payload);
+}
+
+function webpVp8l(width: number, height: number): Uint8Array {
+  const payload = new Uint8Array(5);
+  payload[0] = 0x2f;
+  new DataView(payload.buffer).setUint32(
+    1,
+    (width - 1) | ((height - 1) << 14),
+    true
+  );
+  return webpChunk("VP8L", payload);
+}
+
+function webpChunk(kind: string, payload: Uint8Array): Uint8Array {
+  const paddedLength = payload.length + (payload.length % 2);
+  const bytes = new Uint8Array(20 + paddedLength);
+  writeAscii(bytes, 0, "RIFF");
+  new DataView(bytes.buffer).setUint32(4, bytes.length - 8, true);
+  writeAscii(bytes, 8, "WEBP");
+  writeAscii(bytes, 12, kind);
+  new DataView(bytes.buffer).setUint32(16, payload.length, true);
+  bytes.set(payload, 20);
+  return bytes;
+}
+
+function writeUint24(bytes: Uint8Array, offset: number, value: number): void {
+  bytes[offset] = value & 0xff;
+  bytes[offset + 1] = (value >>> 8) & 0xff;
+  bytes[offset + 2] = (value >>> 16) & 0xff;
+}
+
+function writeAscii(bytes: Uint8Array, offset: number, value: string): void {
+  for (let index = 0; index < value.length; index += 1) {
+    bytes[offset + index] = value.charCodeAt(index);
+  }
+}

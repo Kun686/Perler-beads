@@ -65,7 +65,6 @@ export function SettingsPanel({
   function updateImageMode(imageMode: ImageMode) {
     update({
       imageMode,
-      samplingMode: imageMode === "photo" ? "smooth" : "auto",
       maxColors: getMaxColorsForDetail(settings.colorDetail, imageMode)
     });
   }

@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { loadImageFromFile } from "../lib/image/loadImage";
 import { validateImageFile } from "../lib/validation/validateImageFile";
+import type { LoadedImage } from "../lib/image/loadImage";
+import type { ValidationResult } from "../lib/validation/validateImageFile";
 
 type ImageUploaderProps = {
   previewUrl: string | null;
@@ -9,6 +11,77 @@ type ImageUploaderProps = {
   onLoaded: (file: File, image: HTMLImageElement, previewUrl: string) => void;
   onError: (message: string) => void;
 };
+
+export type UploadRequestControllerOptions = {
+  validate: (file: File) => ValidationResult;
+  load: (file: File) => Promise<LoadedImage>;
+  onLoaded: (file: File, image: HTMLImageElement, previewUrl: string) => void;
+  onError: (message: string) => void;
+  onLoadingChange: (isLoading: boolean) => void;
+  revokeObjectUrl: (url: string) => void;
+};
+
+export type UploadRequestController = {
+  processFile: (file: File) => Promise<void>;
+  activate: () => void;
+  dispose: () => void;
+};
+
+export function createUploadRequestController(
+  options: UploadRequestControllerOptions
+): UploadRequestController {
+  let requestGeneration = 0;
+  let isDisposed = false;
+
+  function isCurrent(requestId: number): boolean {
+    return !isDisposed && requestId === requestGeneration;
+  }
+
+  return {
+    async processFile(file) {
+      const requestId = ++requestGeneration;
+      const validation = options.validate(file);
+
+      if (!validation.ok) {
+        options.onLoadingChange(false);
+        options.onError(validation.message);
+        return;
+      }
+
+      options.onLoadingChange(true);
+
+      try {
+        const loaded = await options.load(file);
+
+        if (!isCurrent(requestId)) {
+          options.revokeObjectUrl(loaded.previewUrl);
+          return;
+        }
+
+        options.onLoaded(file, loaded.image, loaded.previewUrl);
+      } catch (error) {
+        if (isCurrent(requestId)) {
+          options.onError(
+            error instanceof Error
+              ? error.message
+              : "\u56fe\u7247\u52a0\u8f7d\u5931\u8d25\uff0c\u8bf7\u6362\u4e00\u5f20\u56fe\u7247\u91cd\u8bd5\u3002"
+          );
+        }
+      } finally {
+        if (isCurrent(requestId)) {
+          options.onLoadingChange(false);
+        }
+      }
+    },
+    activate() {
+      isDisposed = false;
+    },
+    dispose() {
+      isDisposed = true;
+      requestGeneration += 1;
+    }
+  };
+}
 
 export function ImageUploader({
   previewUrl,
@@ -19,26 +92,27 @@ export function ImageUploader({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const callbacksRef = useRef({ onLoaded, onError });
+  callbacksRef.current = { onLoaded, onError };
+  const controllerRef = useRef<UploadRequestController | null>(null);
 
-  async function processFile(file: File) {
-    const validation = validateImageFile(file);
-
-    if (!validation.ok) {
-      onError(validation.message);
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
-      const { image, previewUrl: nextPreviewUrl } = await loadImageFromFile(file);
-      onLoaded(file, image, nextPreviewUrl);
-    } catch (error) {
-      onError(error instanceof Error ? error.message : "图片加载失败，请换一张图片重试。");
-    } finally {
-      setIsLoading(false);
-    }
+  if (!controllerRef.current) {
+    controllerRef.current = createUploadRequestController({
+      validate: validateImageFile,
+      load: loadImageFromFile,
+      onLoaded: (...args) => callbacksRef.current.onLoaded(...args),
+      onError: (message) => callbacksRef.current.onError(message),
+      onLoadingChange: setIsLoading,
+      revokeObjectUrl: (url) => URL.revokeObjectURL(url)
+    });
   }
+
+  const controller = controllerRef.current;
+
+  useEffect(() => {
+    controller.activate();
+    return () => controller.dispose();
+  }, [controller]);
 
   return (
     <section
@@ -58,7 +132,7 @@ export function ImageUploader({
         const [file] = Array.from(event.dataTransfer.files);
 
         if (file) {
-          void processFile(file);
+          void controller.processFile(file);
         }
       }}
     >
@@ -71,7 +145,7 @@ export function ImageUploader({
           const file = event.target.files?.[0];
 
           if (file) {
-            void processFile(file);
+            void controller.processFile(file);
           }
 
           event.currentTarget.value = "";

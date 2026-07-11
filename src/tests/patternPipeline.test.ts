@@ -44,15 +44,12 @@ const settings: GeneratorSettings = {
   colorDetail: "standard",
   backgroundMode: "white-beads",
   backgroundTolerance: "balanced",
-  samplingMode: "auto",
-  colorMergeThreshold: 30,
   smallColorMergeCount: 0,
   isolatedCleanupCount: 0,
   showGrid: true,
   showColorCode: false,
   boardWidth: 29,
-  boardHeight: 29,
-  dithering: "none"
+  boardHeight: 29
 };
 
 describe("cartoon pattern pipeline", () => {
