@@ -16,6 +16,7 @@ import type { BeadPattern } from "../types/pattern";
 import type { GeneratorSettings } from "../types/settings";
 import type { PatternTool } from "../types/tools";
 import type { GridPoint } from "../lib/editor/interpolateGridLine";
+import { ErrorMessage } from "./ErrorMessage";
 
 type PatternPreviewProps = {
   pattern: BeadPattern | null;
@@ -117,6 +118,7 @@ export function PatternPreview({
 }: PatternPreviewProps) {
   const [view, setView] = useState<PreviewView>("overview");
   const [zoom, setZoom] = useState(100);
+  const [canvasError, setCanvasError] = useState<string | null>(null);
   const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const activeView = view === "source" && !previewUrl ? "overview" : view;
 
@@ -237,6 +239,8 @@ export function PatternPreview({
         </div>
       ) : null}
 
+      {activeView !== "source" ? <ErrorMessage message={canvasError} /> : null}
+
       <div
         className={`canvas-stage ${activeView === "source" ? "source-stage" : ""}`}
         id={previewPanelId}
@@ -258,6 +262,7 @@ export function PatternPreview({
               onCellAction={onCellAction}
               onStrokeEnd={onStrokeEnd}
               allocateStrokeGroupId={allocateStrokeGroupId}
+              onRenderError={setCanvasError}
             />
           </div>
         )}

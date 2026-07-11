@@ -34,30 +34,51 @@ export async function loadImageFromFile(file: File): Promise<LoadedImage> {
   }
 
   return new Promise((resolve, reject) => {
-    const previewUrl = URL.createObjectURL(file);
-    const image = new Image();
+    let previewUrl: string;
 
-    image.onload = () => {
-      const width = image.naturalWidth || image.width;
-      const height = image.naturalHeight || image.height;
-
-      if (exceedsPixelLimit(width, height)) {
-        URL.revokeObjectURL(previewUrl);
-        reject(new Error(OVERSIZED_IMAGE_ERROR));
-        return;
-      }
-
-      resolve({ image, previewUrl });
-    };
-
-    image.onerror = () => {
-      URL.revokeObjectURL(previewUrl);
+    try {
+      previewUrl = URL.createObjectURL(file);
+    } catch {
       reject(new Error(IMAGE_LOAD_ERROR));
-    };
+      return;
+    }
 
-    image.decoding = "async";
-    image.src = previewUrl;
+    try {
+      const image = new Image();
+
+      image.onload = () => {
+        const width = image.naturalWidth || image.width;
+        const height = image.naturalHeight || image.height;
+
+        if (exceedsPixelLimit(width, height)) {
+          revokeObjectUrl(previewUrl);
+          reject(new Error(OVERSIZED_IMAGE_ERROR));
+          return;
+        }
+
+        resolve({ image, previewUrl });
+      };
+
+      image.onerror = () => {
+        revokeObjectUrl(previewUrl);
+        reject(new Error(IMAGE_LOAD_ERROR));
+      };
+
+      image.decoding = "async";
+      image.src = previewUrl;
+    } catch {
+      revokeObjectUrl(previewUrl);
+      reject(new Error(IMAGE_LOAD_ERROR));
+    }
   });
+}
+
+function revokeObjectUrl(url: string): void {
+  try {
+    URL.revokeObjectURL(url);
+  } catch {
+    // Best-effort cleanup must not mask the primary image-loading error.
+  }
 }
 
 function parseImageDimensions(bytes: Uint8Array): ImageDimensions | null {

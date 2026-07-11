@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import TestRenderer from "react-test-renderer";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import * as previewModule from "../components/PatternPreview";
+import { PatternCanvas } from "../components/PatternCanvas";
 import type { BeadPattern } from "../types/pattern";
 import { DEFAULT_GENERATOR_SETTINGS } from "../lib/settings/generatorPresets";
 
@@ -13,6 +14,22 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 beforeEach(() => suppressRendererDeprecation());
 
 describe("PatternPreview tabs", () => {
+  test("shows and clears a recoverable canvas render error", async () => {
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<previewModule.PatternPreview {...props(null)} />);
+    });
+    const patternCanvas = renderer.root.findByType(PatternCanvas);
+
+    expect(typeof patternCanvas.props.onRenderError).toBe("function");
+    await act(async () => patternCanvas.props.onRenderError("Canvas 分配失败，请减小图纸尺寸后重试。"));
+    expect(renderer.root.findByProps({ role: "alert" }).children.join(""))
+      .toContain("Canvas 分配失败");
+
+    await act(async () => patternCanvas.props.onRenderError(null));
+    expect(renderer.root.findAllByProps({ role: "alert" })).toHaveLength(0);
+  });
+
   test("selects enabled tab indices with wraparound and Home/End", () => {
     const enabled = [false, true, true];
 

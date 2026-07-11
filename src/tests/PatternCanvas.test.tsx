@@ -36,6 +36,57 @@ afterEach(() => {
 });
 
 describe("PatternCanvas pointer strokes", () => {
+  test("reports a canvas render failure instead of escaping the React effect", async () => {
+    const onRenderError = vi.fn();
+    const canvasNode = { getContext: vi.fn() } as unknown as HTMLCanvasElement;
+    const initialPattern = pattern();
+    let renderer!: TestRenderer.ReactTestRenderer;
+    vi.mocked(renderPatternToCanvas).mockImplementationOnce(() => {
+      throw new Error("Canvas 渲染上下文创建失败，请重试。");
+    });
+
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <PatternCanvas
+          pattern={initialPattern}
+          showGrid
+          showColorCode
+          mode="grid"
+          zoom={100}
+          visibleColorId={null}
+          activeTool="paint"
+          onCellAction={vi.fn()}
+          onStrokeEnd={vi.fn()}
+          allocateStrokeGroupId={() => 1}
+          onRenderError={onRenderError}
+        />,
+        { createNodeMock: () => canvasNode }
+      );
+    });
+
+    expect(onRenderError).toHaveBeenCalledWith("Canvas 渲染上下文创建失败，请重试。");
+
+    await act(async () => {
+      renderer.update(
+        <PatternCanvas
+          pattern={{ ...initialPattern }}
+          showGrid
+          showColorCode
+          mode="grid"
+          zoom={100}
+          visibleColorId={null}
+          activeTool="paint"
+          onCellAction={vi.fn()}
+          onStrokeEnd={vi.fn()}
+          allocateStrokeGroupId={() => 1}
+          onRenderError={onRenderError}
+        />
+      );
+    });
+
+    expect(onRenderError).toHaveBeenLastCalledWith(null);
+  });
+
   test("paints every interpolated cell and continues after pointer leave", async () => {
     const onCellAction = vi.fn();
     const onStrokeEnd = vi.fn();
@@ -326,6 +377,7 @@ function canvasElement(
     onCellAction={onCellAction}
     onStrokeEnd={onStrokeEnd}
     allocateStrokeGroupId={allocateStrokeGroupId}
+    onRenderError={vi.fn()}
   />;
 }
 

@@ -480,7 +480,9 @@ function fillOneCellHoles(
 
   for (let y = 1; y < height - 1; y += 1) {
     for (let x = 1; x < width - 1; x += 1) {
-      if (mask[y][x] || cells[y][x].outlineCoverage > 0) {
+      const cell = cells[y][x];
+
+      if (mask[y][x] || cell.outlineCoverage > 0 || hasProtectedEvidence(cell)) {
         continue;
       }
 

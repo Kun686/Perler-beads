@@ -74,6 +74,37 @@ describe("loadImageFromFile", () => {
   });
 
   test.each([
+    ["Image construction", () => {
+      globalThis.Image = vi.fn(() => {
+        throw new Error("constructor failed");
+      }) as unknown as typeof Image;
+    }],
+    ["image source assignment", () => {
+      class ThrowingSourceImage {
+        decoding = "auto";
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+
+        set src(_value: string) {
+          throw new Error("source failed");
+        }
+      }
+
+      globalThis.Image = ThrowingSourceImage as unknown as typeof Image;
+    }]
+  ])("revokes its object URL when %s fails synchronously", async (_label, installFailure) => {
+    const revokeObjectUrl = vi.fn();
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = revokeObjectUrl;
+    installFailure();
+
+    await expect(loadImageFromFile(file(png(20, 20), "image/png")))
+      .rejects.toThrow("图片加载失败");
+    expect(revokeObjectUrl).toHaveBeenCalledOnce();
+    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:preview");
+  });
+
+  test.each([
     ["PNG with a zero IHDR length", pngWithIhdrLength(20, 20, 0), "image/png"],
     ["PNG truncated before the complete IHDR chunk", png(20, 20).slice(0, 32), "image/png"],
     ["PNG with an illegal depth and color-type pair", pngWithHeaderByte(20, 20, 24, 4), "image/png"],

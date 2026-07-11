@@ -513,6 +513,26 @@ describe("background analysis", () => {
     expect(result.mask[2][2]).toBe(true);
   });
 
+  test("preserves a saturated one-cell subject instead of filling it as a hole", () => {
+    const protectedGrid = featureGrid(5, 5, whiteFeature());
+    const belowBoundaryGrid = featureGrid(5, 5, whiteFeature());
+    protectedGrid[2][2] = feature(
+      { r: 255, g: 0, b: 0 },
+      { saturatedCoverage: 0.35 }
+    );
+    belowBoundaryGrid[2][2] = feature(
+      { r: 255, g: 0, b: 0 },
+      { saturatedCoverage: 0.349 }
+    );
+
+    const protectedResult = analyzeBackground(protectedGrid, "balanced");
+    const belowBoundaryResult = analyzeBackground(belowBoundaryGrid, "balanced");
+
+    expect(protectedResult.mask[2][2]).toBe(false);
+    expect(protectedResult.backgroundCells).toBe(24);
+    expect(belowBoundaryResult.mask[2][2]).toBe(true);
+  });
+
   test("returns stable counts, detected color, and bounded confidence", () => {
     const grid = featureGrid(5, 4, feature({ r: 220, g: 234, b: 241 }));
 

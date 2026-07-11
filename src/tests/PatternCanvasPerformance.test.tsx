@@ -55,6 +55,7 @@ describe("PatternCanvas maximum-size live editing", () => {
           setHistory((state) => finishPatternEditGroup(state, groupId));
         }}
         allocateStrokeGroupId={() => nextGroupId++}
+        onRenderError={vi.fn()}
       />;
     }
 
@@ -64,6 +65,7 @@ describe("PatternCanvas maximum-size live editing", () => {
 
     const patternCanvas = renderer.root.findByType("canvas");
     const initialColorCodeDraws = canvas.counts.fillText;
+    const initialStrokes = canvas.strokeStyles.length;
 
     await act(async () => {
       patternCanvas.props.onPointerDown(pointer(canvas.element, 0, 0));
@@ -91,7 +93,10 @@ describe("PatternCanvas maximum-size live editing", () => {
     expect(canvas.widthAssignments).toEqual([3300]);
     expect(canvas.heightAssignments).toEqual([3300]);
     expect(canvas.counts.clearRect).toBe(1);
-    expect(canvas.counts.fillText - initialColorCodeDraws).toBeLessThanOrEqual(300);
+    expect(canvas.counts.fillText - initialColorCodeDraws).toBe(300);
+    const editStrokes = canvas.strokeStyles.slice(initialStrokes);
+    expect(editStrokes).toContain("rgba(17, 24, 39, 0.22)");
+    expect(editStrokes).toContain("#111827");
   }, 10_000);
 });
 
@@ -129,12 +134,16 @@ function countingCanvas() {
   let height = 150;
   const widthAssignments: number[] = [];
   const heightAssignments: number[] = [];
+  const strokeStyles: string[] = [];
   const counts = { clearRect: 0, fillRect: 0, fillText: 0, stroke: 0 };
   const context = {
     clearRect: () => { counts.clearRect += 1; },
     fillRect: () => { counts.fillRect += 1; },
     fillText: () => { counts.fillText += 1; },
-    stroke: () => { counts.stroke += 1; },
+    stroke: () => {
+      counts.stroke += 1;
+      strokeStyles.push(String(context.strokeStyle));
+    },
     save: () => undefined,
     restore: () => undefined,
     beginPath: () => undefined,
@@ -160,7 +169,7 @@ function countingCanvas() {
     releasePointerCapture: () => undefined
   } as unknown as HTMLCanvasElement;
 
-  return { element, widthAssignments, heightAssignments, counts };
+  return { element, widthAssignments, heightAssignments, strokeStyles, counts };
 }
 
 function pointer(currentTarget: HTMLCanvasElement, x: number, y: number) {

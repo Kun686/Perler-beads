@@ -27,6 +27,7 @@ type PatternCanvasProps = {
   ) => void;
   onStrokeEnd: (groupId: number) => void;
   allocateStrokeGroupId: () => number;
+  onRenderError: (message: string | null) => void;
 };
 
 type ActivePointer = {
@@ -50,7 +51,8 @@ export function PatternCanvas({
   activeTool,
   onCellAction,
   onStrokeEnd,
-  allocateStrokeGroupId
+  allocateStrokeGroupId,
+  onRenderError
 }: PatternCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activePointerRef = useRef<ActivePointer | null>(null);
@@ -62,6 +64,8 @@ export function PatternCanvas({
   onCellActionRef.current = onCellAction;
   const onStrokeEndRef = useRef(onStrokeEnd);
   onStrokeEndRef.current = onStrokeEnd;
+  const onRenderErrorRef = useRef(onRenderError);
+  onRenderErrorRef.current = onRenderError;
   const displayCellSize =
     mode === "overview"
       ? Math.max(4, Math.min(10, Math.floor(620 / Math.max(pattern.width, pattern.height))))
@@ -114,13 +118,21 @@ export function PatternCanvas({
     ].join("|");
     const previous = renderSnapshotRef.current;
 
-    if (previous && previous.key === renderKey) {
-      renderPatternChangesToCanvas(canvas, previous.pattern, pattern, options);
-    } else {
-      renderPatternToCanvas(canvas, pattern, options);
-    }
+    try {
+      if (previous && previous.key === renderKey) {
+        renderPatternChangesToCanvas(canvas, previous.pattern, pattern, options);
+      } else {
+        renderPatternToCanvas(canvas, pattern, options);
+      }
 
-    renderSnapshotRef.current = { pattern, key: renderKey };
+      renderSnapshotRef.current = { pattern, key: renderKey };
+      onRenderErrorRef.current(null);
+    } catch (error) {
+      renderSnapshotRef.current = null;
+      onRenderErrorRef.current(
+        error instanceof Error ? error.message : "图纸预览渲染失败，请重试。"
+      );
+    }
   }, [mode, pattern, renderCellSize, showColorCode, showGrid, visibleColorId]);
 
   function runInitialCellAction(
