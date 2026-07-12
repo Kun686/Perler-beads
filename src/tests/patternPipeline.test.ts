@@ -53,6 +53,42 @@ const settings: GeneratorSettings = {
 };
 
 describe("cartoon pattern pipeline", () => {
+  test("repairs exterior antialias fragments after palette mapping", () => {
+    const samples = grid(3, 3, () => ({
+      candidates: [],
+      confidence: 1,
+      edgeCoverage: 0,
+      backgroundCoverage: 1,
+      isEmpty: true
+    }));
+    samples[2][0] = sample("outline", { r: 0, g: 0, b: 0 }, true);
+
+    for (const x of [1, 2]) {
+      samples[1][x] = {
+        candidates: [
+          candidate("color", { r: 255, g: 255, b: 255 }, 0.72, false),
+          candidate("outline", { r: 0, g: 0, b: 0 }, 0.28, false)
+        ],
+        confidence: 0.5,
+        edgeCoverage: 0.28,
+        backgroundCoverage: 0,
+        isEmpty: false
+      };
+    }
+
+    const result = generatePatternFromSamples(
+      samples,
+      { ...settings, width: 3, height: 3, backgroundMode: "empty" },
+      palette
+    );
+
+    expect(result.cells[1].map((cell) => cell.colorId)).toEqual([
+      "__empty__",
+      "black",
+      "black"
+    ]);
+  });
+
   test("trims an unsupported weak outline before palette mapping", () => {
     const samples = grid(3, 1, () => sample("background", { r: 255, g: 255, b: 255 }));
     samples[0][1] = {

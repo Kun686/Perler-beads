@@ -8,6 +8,7 @@ import { resolveCartoonOutlineCandidates } from "../image/resolveCartoonOutlines
 import { cleanupCartoonPattern } from "./adaptiveCartoonCleanup";
 import { countColors } from "./countColors";
 import { refinePatternTopology } from "./refinePatternTopology";
+import { repairExteriorOutlineFragments } from "./repairExteriorOutlineFragments";
 import { selectPatternPalette } from "./selectPatternPalette";
 import { splitBoards } from "./splitBoards";
 
@@ -38,8 +39,12 @@ export function generatePatternFromSamples(
     settings.imageMode === "cartoon"
       ? cleanupCartoonPattern(refinedCells, preparedSamples, selectedPalette, settings)
       : applyExplicitCleanup(refinedCells, settings, selectedPalette);
+  const outlineRepairedCells =
+    settings.imageMode === "cartoon"
+      ? repairExteriorOutlineFragments(cleanedCells, preparedSamples, selectedPalette)
+      : cleanedCells;
   const finalCells = restoreExactBackgroundCells(
-    cleanedCells,
+    outlineRepairedCells,
     preparedSamples,
     selectedPalette,
     basePalette
