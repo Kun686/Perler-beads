@@ -40,7 +40,7 @@ describe("workbench shell layout", () => {
     expect(getCssRule(mobile, ".workbench-rail")).toContain("height: auto");
     expect(getCssRule(mobile, ".workbench-rail")).toContain("max-height: none");
     expect(getCssRule(mobile, ".workbench-rail")).toContain("overflow: visible");
-    expect(getCssRule(mobile, ".canvas-workspace")).toContain("grid-row: 2");
+    expect(getCssRules(mobile, ".canvas-workspace")).toContain("grid-row: 2");
     expect(getCssRules(mobile, ".materials-rail")).toContain("grid-column: 1");
     expect(getCssRules(mobile, ".materials-rail")).toContain("grid-row: 3");
   });
@@ -105,6 +105,22 @@ describe("workbench shell layout", () => {
     expect(hasJsxClassReference('<div className="preview-panel-shell" />', "preview-panel"))
       .toBe(false);
   });
+
+  test("collects a selector from first, middle, and last grouped positions", () => {
+    const fixture = [
+      ".target, .first { --position: first; }",
+      ".second, .target, .third { --position: middle; }",
+      ".fourth, .target { --position: last; }"
+    ].join("\n");
+
+    const rules = getCssRules(fixture, ".target");
+
+    expect(rules).toContain("--position: first");
+    expect(rules).toContain("--position: middle");
+    expect(rules).toContain("--position: last");
+    expect(rules.match(/--position:/g)).toHaveLength(3);
+    expect(getCssRule(fixture, ".target")).toContain("--position: first");
+  });
 });
 
 function getMediaRule(source: string, condition: string): string {
@@ -127,30 +143,60 @@ function getMediaRule(source: string, condition: string): string {
 }
 
 function getCssRule(source: string, selector: string): string {
-  const start = source.indexOf(`${selector} {`);
-  expect(start, `CSS rule ${selector}`).toBeGreaterThanOrEqual(0);
-  const end = source.indexOf("}", start);
-  expect(end, `CSS rule ${selector} closing brace`).toBeGreaterThan(start);
-  return source.slice(start, end + 1);
+  return findCssRules(source, selector)[0];
 }
 
 function getCssRules(source: string, selector: string): string {
-  const rules: string[] = [];
-  let offset = 0;
+  return findCssRules(source, selector).join("\n");
+}
 
-  while (offset < source.length) {
-    const start = source.indexOf(`${selector} {`, offset);
-    if (start < 0) {
-      break;
+function findCssRules(source: string, selector: string): string[] {
+  const rules: string[] = [];
+  let segmentStart = 0;
+
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === "}") {
+      segmentStart = index + 1;
+      continue;
     }
-    const end = source.indexOf("}", start);
-    expect(end, `CSS rule ${selector} closing brace`).toBeGreaterThan(start);
-    rules.push(source.slice(start, end + 1));
-    offset = end + 1;
+
+    if (source[index] !== "{") {
+      continue;
+    }
+
+    const selectorText = source.slice(segmentStart, index).trim();
+    segmentStart = index + 1;
+    if (selectorText.startsWith("@")) {
+      continue;
+    }
+
+    const selectors = selectorText.split(",").map((candidate) => candidate.trim());
+    if (!selectors.includes(selector)) {
+      continue;
+    }
+
+    const end = findMatchingBrace(source, index);
+    rules.push(`${selectorText} {${source.slice(index + 1, end)}}`);
   }
 
   expect(rules.length, `CSS rules ${selector}`).toBeGreaterThan(0);
-  return rules.join("\n");
+  return rules;
+}
+
+function findMatchingBrace(source: string, openingBrace: number): number {
+  let depth = 0;
+  for (let index = openingBrace; index < source.length; index += 1) {
+    if (source[index] === "{") {
+      depth += 1;
+    } else if (source[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+
+  throw new Error(`CSS rule at ${openingBrace} has no closing brace`);
 }
 
 function hasCssClassSelector(source: string, className: string): boolean {
