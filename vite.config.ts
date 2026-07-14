@@ -6,6 +6,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    include: ["src/tests/**/*.test.{ts,tsx}"]
+    include: ["src/tests/**/*.test.{ts,tsx}"],
+    css: {
+      include: [/src\/app\/App\.css(?:$|\?)/]
+    }
   }
 });
