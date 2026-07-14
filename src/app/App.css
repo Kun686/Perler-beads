@@ -1114,8 +1114,8 @@ input:disabled {
   font-weight: 800;
 }
 
-.export-primary { border-color: #ef5a3b; background: #ef5a3b; color: #17242c; }
-.export-secondary { border-color: #cad5d8; background: #fff; color: #40515a; }
+.export-actions button.export-primary { border-color: #ef5a3b; background: #ef5a3b; color: #17242c; }
+.export-actions button.export-secondary { border-color: #cad5d8; background: #fff; color: #40515a; }
 
 .export-actions button.export-primary:hover:not(:disabled) {
   border-color: #f56b4b;

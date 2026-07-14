@@ -13,7 +13,8 @@ describe("final-review accessibility contrast", () => {
   });
 
   test("keeps coral export actions above text contrast requirements", () => {
-    const primaryRule = getCssRule(appCss, ".export-primary");
+    const primaryRule = getCssRule(appCss, ".export-actions button.export-primary");
+    const secondaryRule = getCssRule(appCss, ".export-actions button.export-secondary");
     const hoverRule = getCssRule(
       appCss,
       ".export-actions button.export-primary:hover:not(:disabled)"
@@ -25,10 +26,14 @@ describe("final-review accessibility contrast", () => {
 
     expect(primaryBackground).toBe("#ef5a3b");
     expect(primaryText).toBe("#17242c");
+    expect(secondaryRule).toContain("background: #fff");
+    expect(secondaryRule).toContain("color: #40515a");
     expect(hoverBackground).toBe("#f56b4b");
     expect(hoverText).toBe("#17242c");
     expect(contrastRatio(primaryText, primaryBackground)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(hoverText, hoverBackground)).toBeGreaterThanOrEqual(4.5);
+    expect(appCss).not.toMatch(/(?:^|})\s*\.export-primary\s*\{/m);
+    expect(appCss).not.toMatch(/(?:^|})\s*\.export-secondary\s*\{/m);
   });
 });
 

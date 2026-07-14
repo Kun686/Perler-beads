@@ -36,3 +36,26 @@ Date: 2026-07-14
 - `npm.cmd run typecheck`: passed.
 - `npm.cmd run test`: 39 test files passed, 318 tests passed, 0 failures.
 - `npm.cmd run build`: passed; TypeScript build and Vite production bundle completed.
+
+## Follow-up: Export Base Specificity
+
+Controller browser QA showed that `.export-actions button` overrode the less-specific bare
+`.export-primary` and `.export-secondary` base rules in computed styles.
+
+### RED
+
+- `npm.cmd run test -- src/tests/appStyles.test.ts`
+  - 1 expected failure: winning `.export-actions button.export-primary` base rule was absent.
+
+### GREEN
+
+- Scoped both base variant selectors to `.export-actions button.<variant>` and prohibited bare
+  variant declaration blocks in the style contract.
+- Focused style suite: 13/13 passed.
+
+### Verification
+
+- `npm.cmd run typecheck`: passed.
+- `npm.cmd run test`: 39 test files passed, 318 tests passed, 0 failures.
+- `npm.cmd run build`: passed; TypeScript build and Vite production bundle completed.
+- `git diff --check`: passed (exit 0; repository line-ending conversion warnings only).
