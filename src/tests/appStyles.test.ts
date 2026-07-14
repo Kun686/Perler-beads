@@ -83,6 +83,27 @@ describe("Task 5 compact overflow regression", () => {
       /\.workbench-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/
     );
   });
+
+  test("keeps toolbar actions reachable at 801px and 561px without overlap", () => {
+    const tabletStyles = getMediaRule(appCss, "max-width: 1260px");
+    const compactStyles = getMediaRule(appCss, "max-width: 560px");
+
+    expect(tabletStyles).toMatch(
+      /\.preview-tools\s*\{[^}]*flex-wrap:\s*wrap;/
+    );
+    expect(tabletStyles).toMatch(
+      /\.tool-buttons\s*\{[^}]*flex:\s*1 1 320px;[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/
+    );
+    expect(tabletStyles).toMatch(
+      /\.preview-tools-end\s*\{[^}]*flex:\s*1 1 280px;[^}]*max-width:\s*100%;/
+    );
+    expect(compactStyles).toMatch(
+      /\.preview-tools\s*\{[^}]*flex-direction:\s*column;[^}]*flex-wrap:\s*nowrap;/
+    );
+    expect(compactStyles).toMatch(
+      /\.tool-buttons,\s*\.preview-tools-end\s*\{[^}]*flex:\s*0 0 auto;/
+    );
+  });
 });
 
 describe("CSS media-rule helper", () => {

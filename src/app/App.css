@@ -1178,6 +1178,22 @@ input:disabled {
     min-width: 0;
   }
 
+  .preview-tools {
+    flex-wrap: wrap;
+  }
+
+  .tool-buttons {
+    flex: 1 1 320px;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .preview-tools-end {
+    flex: 1 1 280px;
+    max-width: 100%;
+  }
+
   .materials-rail {
     position: static;
     grid-column: 1 / -1;
@@ -1305,6 +1321,7 @@ input:disabled {
   .preview-tools {
     align-items: stretch;
     flex-direction: column;
+    flex-wrap: nowrap;
   }
 
   .tabs {
@@ -1334,6 +1351,11 @@ input:disabled {
     align-items: stretch;
     flex-direction: column;
     gap: 8px;
+  }
+
+  .tool-buttons,
+  .preview-tools-end {
+    flex: 0 0 auto;
   }
 
   .tool-buttons {
