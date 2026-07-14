@@ -38,6 +38,36 @@ describe("PatternPreview tabs", () => {
     expect(renderer.root.findAllByProps({ role: "alert" })).toHaveLength(0);
   });
 
+  test("keeps canvas errors inside the stable stage region", async () => {
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<previewModule.PatternPreview {...props(null)} />);
+    });
+    const patternCanvas = renderer.root.findByType(PatternCanvas);
+
+    await act(async () => patternCanvas.props.onRenderError("render failed"));
+
+    const stageRegion = renderer.root.findByProps({ className: "preview-stage-region" });
+    const panel = renderer.root.findByProps({ role: "tabpanel" });
+    expect(stageRegion.findByProps({ role: "alert" })).toBeDefined();
+    expect(panel.parent).toBe(stageRegion);
+  });
+
+  test("preserves the stable stage region when source view omits editing tools", async () => {
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<previewModule.PatternPreview {...props("blob:source")} />);
+    });
+    const tabs = renderer.root.findAll((node) => node.props.role === "tab");
+
+    await act(async () => tabs[0].props.onClick());
+
+    const stageRegion = renderer.root.findByProps({ className: "preview-stage-region" });
+    const panel = renderer.root.findByProps({ role: "tabpanel" });
+    expect(renderer.root.findAllByProps({ className: "preview-tools" })).toHaveLength(0);
+    expect(panel.parent).toBe(stageRegion);
+  });
+
   test("selects enabled tab indices with wraparound and Home/End", () => {
     const enabled = [false, true, true];
 

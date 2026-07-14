@@ -25,6 +25,7 @@ describe("renderPatternToCanvas", () => {
     });
 
     expect(canvas.context.fillRect).toHaveBeenCalledTimes(2);
+    expect(canvas.context.fillRect).toHaveBeenNthCalledWith(2, 0, 0, 22, 22);
     expect(canvas.context.fillStyle).toBe("#f4f6f7");
   });
 

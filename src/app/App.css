@@ -709,10 +709,16 @@ input:disabled {
   height: 100%;
   display: grid;
   grid-template-rows: 49px auto minmax(0, 1fr) 32px;
+  grid-template-areas:
+    "topline"
+    "tools"
+    "stage"
+    "status";
   gap: 0;
 }
 
 .preview-topline {
+  grid-area: topline;
   display: flex;
   align-items: end;
   justify-content: space-between;
@@ -761,6 +767,7 @@ input:disabled {
 }
 
 .preview-tools {
+  grid-area: tools;
   min-height: 46px;
   display: flex;
   align-items: center;
@@ -777,6 +784,21 @@ input:disabled {
   justify-content: flex-end;
   gap: 16px;
   min-width: 0;
+}
+
+.preview-stage-region {
+  grid-area: stage;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.preview-stage-region > .error-message {
+  grid-row: 1;
+}
+
+.preview-stage-region > .canvas-stage {
+  grid-row: 2;
 }
 
 .tool-buttons {
@@ -1072,6 +1094,7 @@ input:disabled {
 }
 
 .canvas-status {
+  grid-area: status;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1225,6 +1248,7 @@ input:disabled {
   }
 
   .tabs button {
+    min-height: 44px;
     padding-inline: 5px;
   }
 
@@ -1247,6 +1271,16 @@ input:disabled {
     width: 100%;
     overflow-x: auto;
     padding-bottom: 2px;
+  }
+
+  .tool-buttons button,
+  .replace-button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 44px;
+    max-height: 44px;
   }
 
   .empty-state {

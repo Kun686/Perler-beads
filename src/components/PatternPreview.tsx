@@ -236,33 +236,35 @@ export function PatternPreview({
           </div>
         </div>
       ) : null}
-      {activeView !== "source" ? <ErrorMessage message={canvasError} /> : null}
-      <div
-        className={`canvas-stage ${activeView === "source" ? "source-stage" : ""}`}
-        id={previewPanelId}
-        role="tabpanel"
-        aria-labelledby={previewTabs.find((tab) => tab.view === activeView)?.id}
-      >
-        {activeView === "source" && previewUrl ? (
-          <img className="source-stage-image" src={previewUrl} alt="上传原图" />
-        ) : (
-          <div className="canvas-scroll">
-            <PatternCanvas
-              pattern={pattern}
-              mode={activeView === "grid" ? "grid" : "overview"}
-              showGrid={settings.showGrid}
-              showColorCode={settings.showColorCode}
-              zoom={zoom}
-              visibleColorId={visibleColorId}
-              activeTool={activeTool}
-              onCellAction={onCellAction}
-              onStrokeEnd={onStrokeEnd}
-              allocateStrokeGroupId={allocateStrokeGroupId}
-              onRenderError={setCanvasError}
-            />
-          </div>
-        )}
-        {isGenerating ? <div className="canvas-processing">正在更新...</div> : null}
+      <div className="preview-stage-region">
+        {activeView !== "source" ? <ErrorMessage message={canvasError} /> : null}
+        <div
+          className={`canvas-stage ${activeView === "source" ? "source-stage" : ""}`}
+          id={previewPanelId}
+          role="tabpanel"
+          aria-labelledby={previewTabs.find((tab) => tab.view === activeView)?.id}
+        >
+          {activeView === "source" && previewUrl ? (
+            <img className="source-stage-image" src={previewUrl} alt="上传原图" />
+          ) : (
+            <div className="canvas-scroll">
+              <PatternCanvas
+                pattern={pattern}
+                mode={activeView === "grid" ? "grid" : "overview"}
+                showGrid={settings.showGrid}
+                showColorCode={settings.showColorCode}
+                zoom={zoom}
+                visibleColorId={visibleColorId}
+                activeTool={activeTool}
+                onCellAction={onCellAction}
+                onStrokeEnd={onStrokeEnd}
+                allocateStrokeGroupId={allocateStrokeGroupId}
+                onRenderError={setCanvasError}
+              />
+            </div>
+          )}
+          {isGenerating ? <div className="canvas-processing">正在更新...</div> : null}
+        </div>
       </div>
       <div className="canvas-status" aria-live="polite">
         <span>纯色工作面 · 图纸单层网格</span>
