@@ -22,6 +22,14 @@ beforeEach(() => {
 });
 
 describe("ExportPanel", () => {
+  test("assigns explicit hierarchy classes to export actions", async () => {
+    const renderer = await renderPanel();
+    const buttons = renderer.root.findAllByType("button");
+
+    expect(buttons[0].props.className).toContain("export-primary");
+    expect(buttons[1].props.className).toContain("export-secondary");
+  });
+
   test("awaits PNG export and disables duplicate clicks", async () => {
     const pending = deferred<void>();
     exportMocks.downloadPatternPng.mockReturnValue(pending.promise);

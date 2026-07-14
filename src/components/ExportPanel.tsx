@@ -52,6 +52,7 @@ export function ExportPanel({ pattern, settings }: ExportPanelProps) {
     <div className="export-actions">
       <button
         type="button"
+        className="export-button export-primary"
         disabled={!pattern || isPngExporting}
         onClick={handlePngExport}
       >
@@ -60,6 +61,7 @@ export function ExportPanel({ pattern, settings }: ExportPanelProps) {
       </button>
       <button
         type="button"
+        className="export-button export-secondary"
         disabled={!pattern}
         onClick={handleCsvExport}
       >

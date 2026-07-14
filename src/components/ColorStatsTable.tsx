@@ -42,15 +42,15 @@ export function ColorStatsTable({
           <dd>{pattern.totalBeads.toLocaleString()}</dd>
         </div>
         <div>
+          <dt>板子数量</dt>
+          <dd>{pattern.board.total.toLocaleString()}</dd>
+        </div>
+        <div>
           <dt>留空</dt>
           <dd>{pattern.emptyCells.toLocaleString()}</dd>
         </div>
         <div>
-          <dt>使用颜色</dt>
-          <dd>{rows.length}</dd>
-        </div>
-        <div>
-          <dt>板子</dt>
+          <dt>分板</dt>
           <dd>{pattern.board.columns} × {pattern.board.rows}</dd>
         </div>
       </dl>
@@ -84,13 +84,13 @@ export function ColorStatsTable({
                   onClick={() => onColorSelect(color.id)}
                 >
                   <span
-                    className="color-swatch"
+                    className="color-swatch bead-swatch"
                     style={{ backgroundColor: color.hex }}
                     aria-hidden="true"
                   />
                   <span className="color-identity">
                     <strong>{color.code}</strong>
-                    <small>{color.hex}</small>
+                    <small>{color.hex}{brushColorId === color.id ? " · 当前画笔" : ""}</small>
                   </span>
                 </button>
                 <span className="color-count">{count.toLocaleString()}</span>
