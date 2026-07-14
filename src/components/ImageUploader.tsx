@@ -152,23 +152,30 @@ export function ImageUploader({
         }}
       />
 
-      <div className="upload-actions">
+      {previewUrl ? (
+        <div className="source-summary">
+          <img src={previewUrl} alt="上传图片预览" />
+          <div className="source-file-copy">
+            <strong className="source-file-name">{uploadedFile?.name}</strong>
+            <span>{uploadedFile ? `${(uploadedFile.size / 1024 / 1024).toFixed(2)} MB` : "图片已读取"}</span>
+            <button
+              type="button"
+              className="source-change-button"
+              disabled={isLoading}
+              onClick={() => inputRef.current?.click()}
+            >
+              <ImagePlus size={14} aria-hidden="true" />
+              {isLoading ? "读取中..." : "重新选择图片"}
+            </button>
+          </div>
+        </div>
+      ) : (
         <button type="button" className="primary-button" onClick={() => inputRef.current?.click()}>
           <ImagePlus size={18} aria-hidden="true" />
           {isLoading ? "读取中..." : "选择图片"}
         </button>
-        <p>支持 JPG / PNG / WEBP，建议上传清晰正方形图片。</p>
-      </div>
-
-      {previewUrl ? (
-        <figure className="source-preview">
-          <img src={previewUrl} alt="上传图片预览" />
-          <figcaption>
-            {uploadedFile?.name}
-            {uploadedFile ? ` · ${(uploadedFile.size / 1024 / 1024).toFixed(2)}MB` : ""}
-          </figcaption>
-        </figure>
-      ) : null}
+      )}
+      <p className="upload-hint">支持 JPG / PNG / WEBP，建议上传清晰正方形图片。</p>
     </section>
   );
 }

@@ -30,6 +30,26 @@ afterEach(async () => {
 });
 
 describe("ImageUploader React lifecycle", () => {
+  test("renders a compact source summary after an image is available", async () => {
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ImageUploader
+          previewUrl="blob:preview"
+          uploadedFile={new File(["image"], "kitty.png", { type: "image/png" })}
+          onLoaded={vi.fn()}
+          onError={vi.fn()}
+        />
+      );
+    });
+
+    const summary = renderer?.root.findByProps({ className: "source-summary" });
+    expect(summary?.findByType("img").props.alt).toBe("上传图片预览");
+    expect(summary?.findByProps({ className: "source-file-name" }).children.join(""))
+      .toBe("kitty.png");
+    expect(summary?.findByProps({ className: "source-change-button" }).children.join(""))
+      .toContain("重新选择图片");
+  });
+
   test("accepts current work after StrictMode cleanup and effect replay", async () => {
     const pending = deferred<LoadedImage>();
     const onLoaded = vi.fn();
