@@ -7,7 +7,8 @@ import type { GeneratorSettings } from "../types/settings";
 
 const appMocks = vi.hoisted(() => ({
   processImageToSamples: vi.fn(),
-  generatePatternFromSamples: vi.fn()
+  generatePatternFromSamples: vi.fn(),
+  openFilePicker: vi.fn()
 }));
 
 vi.mock("../components/ColorStatsTable", () => ({
@@ -19,9 +20,16 @@ vi.mock("../components/ErrorMessage", () => ({
 vi.mock("../components/ExportPanel", () => ({
   ExportPanel: (props: unknown) => testHost("export-panel-probe", props)
 }));
-vi.mock("../components/ImageUploader", () => ({
-  ImageUploader: (props: unknown) => testHost("image-uploader-probe", props)
-}));
+vi.mock("../components/ImageUploader", async () => {
+  const { createElement, forwardRef, useImperativeHandle } = await import("react");
+
+  return {
+    ImageUploader: forwardRef(function ImageUploaderProbe(props: object, ref) {
+      useImperativeHandle(ref, () => ({ openFilePicker: appMocks.openFilePicker }));
+      return createElement("image-uploader-probe", props);
+    })
+  };
+});
 vi.mock("../components/PatternPreview", () => ({
   PatternPreview: (props: unknown) => testHost("pattern-preview-probe", props)
 }));
@@ -53,6 +61,7 @@ beforeEach(() => {
     }
   });
   appMocks.generatePatternFromSamples.mockReset();
+  appMocks.openFilePicker.mockReset();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     frames.push(callback);
     return frames.length;
@@ -71,6 +80,43 @@ afterEach(async () => {
 });
 
 describe("App generated-output safety", () => {
+  test("keeps upload errors beside the uploader and generation errors in the canvas", async () => {
+    await act(async () => {
+      renderer = TestRenderer.create(createElement(App));
+    });
+
+    await act(async () => imageUploader().props.onError("upload failed"));
+
+    expect(regionErrorMessages("settings-rail")).toContain("upload failed");
+    expect(regionErrorMessages("canvas-workspace")).not.toContain("upload failed");
+
+    appMocks.processImageToSamples.mockImplementationOnce(() => {
+      throw new Error("generation failed");
+    });
+    await act(async () => {
+      imageUploader().props.onLoaded(
+        new File(["image"], "source.png", { type: "image/png" }),
+        { naturalWidth: 100, naturalHeight: 100 } as HTMLImageElement,
+        "blob:source"
+      );
+    });
+
+    expect(regionErrorMessages("settings-rail")).not.toContain("upload failed");
+    await flushNextFrame();
+    expect(regionErrorMessages("settings-rail")).not.toContain("generation failed");
+    expect(regionErrorMessages("canvas-workspace")).toContain("generation failed");
+  });
+
+  test("wires the preview image action to the uploader's existing file input", async () => {
+    await act(async () => {
+      renderer = TestRenderer.create(createElement(App));
+    });
+
+    expect(patternPreview().props.onSelectImage).toBeTypeOf("function");
+    await act(async () => patternPreview().props.onSelectImage());
+    expect(appMocks.openFilePicker).toHaveBeenCalledOnce();
+  });
+
   test("invalid uploaded-image settings clear generated and selected state", async () => {
     appMocks.generatePatternFromSamples.mockReturnValue(pattern("first"));
     await mountAppWithGeneratedPattern();
@@ -192,6 +238,15 @@ function exportPanel(): ReactTestInstance {
 
 function errorMessages(): ReactTestInstance[] {
   return renderer.root.findAll((node) => (node.type as unknown) === "error-message-probe");
+}
+
+function regionErrorMessages(className: string): Array<string | null> {
+  const region = renderer.root.find((node) =>
+    typeof node.props.className === "string" && node.props.className.split(/\s+/).includes(className)
+  );
+  return region
+    .findAll((node) => (node.type as unknown) === "error-message-probe")
+    .map((node) => node.props.message as string | null);
 }
 
 function pattern(id: string): BeadPattern {

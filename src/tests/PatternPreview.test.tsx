@@ -14,12 +14,45 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 beforeEach(() => suppressRendererDeprecation());
 
 describe("PatternPreview tabs", () => {
+  test("renders a native empty-state image action wired to the provided callback", async () => {
+    const onSelectImage = vi.fn();
+    let renderer!: TestRenderer.ReactTestRenderer;
+
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <previewModule.PatternPreview
+          {...props(null)}
+          pattern={null}
+          fileName={null}
+          onSelectImage={onSelectImage}
+        />
+      );
+    });
+
+    const button = renderer.root.findByType("button");
+    expect(button.props.type).toBe("button");
+    expect(button.children.join("")).toContain("选择图片");
+    await act(async () => button.props.onClick());
+    expect(onSelectImage).toHaveBeenCalledOnce();
+  });
+
   test("shows stable pattern metadata beside the view tabs", () => {
     const markup = renderToStaticMarkup(<previewModule.PatternPreview {...props("blob:source")} />);
 
     expect(markup).toContain('class="pattern-meta"');
     expect(markup).toContain("1 x 1 · 0 色 · 1 x 1 板");
     expect(markup).toContain('class="canvas-status"');
+  });
+
+  test("includes the uploaded filename in responsive preview metadata", () => {
+    const fileName = "a-very-long-uploaded-pattern-source-name.png";
+    const markup = renderToStaticMarkup(
+      <previewModule.PatternPreview {...props("blob:source")} fileName={fileName} />
+    );
+
+    expect(markup).toContain('class="pattern-file-name"');
+    expect(markup).toContain(`title="${fileName}"`);
+    expect(markup).toContain(fileName);
   });
 
   test("shows and clears a recoverable canvas render error", async () => {
@@ -33,9 +66,23 @@ describe("PatternPreview tabs", () => {
     await act(async () => patternCanvas.props.onRenderError("Canvas 分配失败，请减小图纸尺寸后重试。"));
     expect(renderer.root.findByProps({ role: "alert" }).children.join(""))
       .toContain("Canvas 分配失败");
+    expect(statusText(renderer)).toContain("图纸渲染失败");
+    expect(statusText(renderer)).not.toContain("所有修改已应用");
+
+    await act(async () => renderer.update(
+      <previewModule.PatternPreview {...props(null)} isGenerating />
+    ));
+    expect(statusText(renderer)).toContain("图纸渲染失败");
+    expect(statusText(renderer)).not.toContain("正在自动更新");
 
     await act(async () => patternCanvas.props.onRenderError(null));
     expect(renderer.root.findAllByProps({ role: "alert" })).toHaveLength(0);
+    expect(statusText(renderer)).toContain("正在自动更新");
+
+    await act(async () => renderer.update(
+      <previewModule.PatternPreview {...props(null)} />
+    ));
+    expect(statusText(renderer)).toContain("所有修改已应用");
   });
 
   test("keeps canvas errors inside the stable stage region", async () => {
@@ -190,12 +237,12 @@ function tabNodeMock(id: unknown, focus: Array<ReturnType<typeof vi.fn>>) {
 
 function props(previewUrl: string | null) {
   return {
-    pattern: pattern(), previewUrl, isGenerating: false,
+    pattern: pattern(), previewUrl, fileName: "source.png", isGenerating: false,
     settings: DEFAULT_GENERATOR_SETTINGS, activeTool: "paint" as const,
     brushColor: null, visibleColorId: null, canUndo: false, canRedo: false, canReset: false,
     onToolChange: vi.fn(), onMirror: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(),
     onReset: vi.fn(), onCellAction: vi.fn(), onStrokeEnd: vi.fn(),
-    allocateStrokeGroupId: vi.fn(() => 1)
+    allocateStrokeGroupId: vi.fn(() => 1), onSelectImage: vi.fn()
   };
 }
 
@@ -213,4 +260,12 @@ function suppressRendererDeprecation(): void {
     if (args[0] === "react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer") return;
     original(...args);
   });
+}
+
+function statusText(renderer: TestRenderer.ReactTestRenderer): string {
+  return renderer.root
+    .findByProps({ className: "canvas-status" })
+    .findAllByType("span")
+    .flatMap((node) => node.children)
+    .join("");
 }

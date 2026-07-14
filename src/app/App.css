@@ -44,7 +44,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 3px solid rgba(15, 123, 127, 0.42);
+  outline: 3px solid #0f6d71;
   outline-offset: 2px;
 }
 
@@ -149,31 +149,11 @@ input:disabled {
   font-size: 12px;
 }
 
-.panel-heading-row,
 .control-heading-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.panel-heading-row h2 {
-  margin-bottom: 0;
-}
-
-.panel-heading-row {
-  margin-bottom: 12px;
-}
-
-.status-pill {
-  flex: 0 0 auto;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: #e5f3ef;
-  color: #286a5f;
-  font-size: 12px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
 }
 
 .upload-box {
@@ -273,6 +253,14 @@ input:disabled {
   margin-top: 8px;
   margin-bottom: 0;
   overflow-wrap: anywhere;
+}
+
+.upload-error-region {
+  margin: 8px 16px 0;
+}
+
+.upload-error-region .error-message {
+  margin-bottom: 0;
 }
 
 .settings-stack {
@@ -724,10 +712,26 @@ input:disabled {
 }
 
 .pattern-meta {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding-bottom: 10px;
   color: #536473;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.pattern-dimensions {
+  flex: 0 0 auto;
+}
+
+.pattern-file-name {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tabs {
@@ -971,9 +975,16 @@ input:disabled {
   font-size: 16px;
 }
 
-.empty-state span {
+.empty-state > span {
   color: #667888;
   font-size: 13px;
+}
+
+.empty-state-action {
+  width: auto;
+  min-width: 140px;
+  margin: 8px auto 0;
+  padding: 9px 16px;
 }
 
 .stats-stack {
@@ -1103,13 +1114,13 @@ input:disabled {
   font-weight: 800;
 }
 
-.export-primary { border-color: #ef5a3b; background: #ef5a3b; color: #fff; }
+.export-primary { border-color: #ef5a3b; background: #ef5a3b; color: #17242c; }
 .export-secondary { border-color: #cad5d8; background: #fff; color: #40515a; }
 
 .export-actions button.export-primary:hover:not(:disabled) {
-  border-color: #d94b30;
-  background: #d94b30;
-  color: #fff;
+  border-color: #f56b4b;
+  background: #f56b4b;
+  color: #17242c;
 }
 
 .export-actions button.export-secondary:hover:not(:disabled) {
@@ -1129,6 +1140,10 @@ input:disabled {
   background: #fff;
   color: #647582;
   font-size: 11px;
+}
+
+.canvas-status-error {
+  color: #9c391d;
 }
 
 .export-error {
@@ -1227,6 +1242,11 @@ input:disabled {
     display: none;
   }
 
+  .pattern-file-name {
+    display: block;
+    max-width: min(42vw, 260px);
+  }
+
   .workbench-privacy {
     display: inline-flex;
     border-left: 0;
@@ -1288,6 +1308,8 @@ input:disabled {
   .stats-stack,
   .export-actions { margin-inline: 12px; }
 
+  .upload-error-region { margin-inline: 12px; }
+
   .source-change-button {
     min-height: 44px;
   }
@@ -1297,6 +1319,43 @@ input:disabled {
   }
 
   .choice-grid button {
+    min-height: 44px;
+  }
+
+  .background-tolerance button {
+    min-height: 44px;
+  }
+
+  .background-color-value {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .background-color-value input[type="color"] {
+    width: 44px;
+    height: 44px;
+  }
+
+  .color-detail-button {
+    min-height: 44px;
+  }
+
+  .export-actions button {
+    min-height: 44px;
+  }
+
+  .field-grid input,
+  .replace-panel select,
+  .advanced-settings summary {
+    min-height: 44px;
+  }
+
+  .range-field input[type="range"],
+  .zoom-control input[type="range"] {
+    min-height: 44px;
+  }
+
+  .option-list label,
+  .toggle-row {
     min-height: 44px;
   }
 

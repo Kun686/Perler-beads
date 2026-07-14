@@ -32,6 +32,26 @@ describe("downloadPatternPng", () => {
     expect(revoke).toHaveBeenCalledWith("blob:pattern");
   });
 
+  test("passes printable color codes without board labels to PNG rendering", async () => {
+    installDocument((callback) => callback(new Blob(["png"], { type: "image/png" })));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pattern");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const nextPattern = pattern();
+
+    await downloadPatternPng(nextPattern, DEFAULT_GENERATOR_SETTINGS);
+
+    expect(renderMocks.renderPatternToCanvas).toHaveBeenLastCalledWith(
+      expect.anything(),
+      nextPattern,
+      expect.objectContaining({
+        showGrid: true,
+        showColorCode: true,
+        showBoardLines: true,
+        showBoardLabels: false
+      })
+    );
+  });
+
   test("turns synchronous render failures into Promise rejections", async () => {
     installDocument((callback) => callback(new Blob()));
     renderMocks.renderPatternToCanvas.mockImplementationOnce(() => {

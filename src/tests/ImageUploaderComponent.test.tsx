@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { createRef, StrictMode } from "react";
 import { act } from "react";
 import TestRenderer from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -30,6 +30,28 @@ afterEach(async () => {
 });
 
 describe("ImageUploader React lifecycle", () => {
+  test("exposes the existing native file input through its picker handle", async () => {
+    const pickerRef = createRef<{ openFilePicker: () => void }>();
+    const click = vi.fn();
+
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ImageUploader
+          ref={pickerRef}
+          previewUrl={null}
+          uploadedFile={null}
+          onLoaded={vi.fn()}
+          onError={vi.fn()}
+        />,
+        { createNodeMock: (element) => element.type === "input" ? { click } : {} }
+      );
+    });
+
+    expect(renderer?.root.findAllByType("input")).toHaveLength(1);
+    await act(async () => pickerRef.current?.openFilePicker());
+    expect(click).toHaveBeenCalledOnce();
+  });
+
   test("renders a compact source summary after an image is available", async () => {
     await act(async () => {
       renderer = TestRenderer.create(

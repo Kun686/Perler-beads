@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { ColorStatsTable } from "../components/ColorStatsTable";
 import { ErrorMessage } from "../components/ErrorMessage";
 import { ExportPanel } from "../components/ExportPanel";
-import { ImageUploader } from "../components/ImageUploader";
+import { ImageUploader, type ImageUploaderHandle } from "../components/ImageUploader";
 import { PatternPreview } from "../components/PatternPreview";
 import { SettingsPanel } from "../components/SettingsPanel";
 import { WorkbenchHeader } from "../components/WorkbenchHeader";
@@ -64,11 +64,13 @@ export default function App() {
   const [patternHistory, setPatternHistory] = useState<PatternHistoryState | null>(null);
   const [backgroundAnalysis, setBackgroundAnalysis] = useState<BackgroundAnalysis | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [selectedColorId, setSelectedColorId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<PatternTool>("paint");
   const [brushColorId, setBrushColorId] = useState<string | null>(null);
   const nextStrokeGroupIdRef = useRef(1);
+  const uploaderRef = useRef<null | ImageUploaderHandle>(null);
   const pattern = patternHistory?.present ?? null;
 
   const activePalette = useMemo(() => getPaletteById(settings.paletteId), [settings.paletteId]);
@@ -171,7 +173,7 @@ export default function App() {
             ? currentColorId
             : nextPattern.palette[0]?.id ?? activePalette.colors[0]?.id ?? null
         );
-        setErrorMessage(null);
+        setGenerationError(null);
       } catch (error) {
         if (!isCancelled) {
           clearGeneratedOutput({
@@ -180,7 +182,7 @@ export default function App() {
             setSelectedColorId,
             setIsGenerating
           });
-          setErrorMessage(error instanceof Error ? error.message : "生成失败，请重试。");
+          setGenerationError(error instanceof Error ? error.message : "生成失败，请重试。");
         }
       } finally {
         if (!isCancelled) {
@@ -317,6 +319,7 @@ export default function App() {
             <span>自动生效</span>
           </div>
           <ImageUploader
+            ref={uploaderRef}
             previewUrl={previewUrl}
             uploadedFile={uploadedFile}
             onLoaded={(file, image, nextPreviewUrl) => {
@@ -326,10 +329,16 @@ export default function App() {
               setPatternHistory(null);
               setBackgroundAnalysis(null);
               setSelectedColorId(null);
-              setErrorMessage(null);
+              setUploadError(null);
+              setGenerationError(null);
             }}
-            onError={setErrorMessage}
+            onError={setUploadError}
           />
+          {uploadError ? (
+            <div className="upload-error-region">
+              <ErrorMessage message={uploadError} />
+            </div>
+          ) : null}
           <SettingsPanel
             settings={settings}
             isGenerating={isGenerating}
@@ -342,11 +351,12 @@ export default function App() {
 
         <section className="canvas-workspace" aria-labelledby="preview-heading">
           <h2 id="preview-heading" className="visually-hidden">图纸工作区</h2>
-          <ErrorMessage message={errorMessage} />
+          <ErrorMessage message={generationError} />
           {!settingsValidation.ok ? <ErrorMessage message={settingsValidation.message} /> : null}
           <PatternPreview
             pattern={pattern}
             previewUrl={previewUrl}
+            fileName={uploadedFile?.name ?? null}
             isGenerating={isGenerating}
             settings={settings}
             activeTool={activeTool}
@@ -363,6 +373,7 @@ export default function App() {
             onCellAction={handleCellAction}
             onStrokeEnd={handleStrokeEnd}
             allocateStrokeGroupId={allocateStrokeGroupId}
+            onSelectImage={() => uploaderRef.current?.openFilePicker()}
           />
         </section>
 

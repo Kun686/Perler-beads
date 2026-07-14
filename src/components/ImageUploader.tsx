@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ForwardedRef
+} from "react";
 import { ImagePlus } from "lucide-react";
 import { loadImageFromFile } from "../lib/image/loadImage";
 import { validateImageFile } from "../lib/validation/validateImageFile";
@@ -10,6 +17,10 @@ type ImageUploaderProps = {
   uploadedFile: File | null;
   onLoaded: (file: File, image: HTMLImageElement, previewUrl: string) => void;
   onError: (message: string) => void;
+};
+
+export type ImageUploaderHandle = {
+  openFilePicker: () => void;
 };
 
 export type UploadRequestControllerOptions = {
@@ -83,12 +94,12 @@ export function createUploadRequestController(
   };
 }
 
-export function ImageUploader({
+function ImageUploaderComponent({
   previewUrl,
   uploadedFile,
   onLoaded,
   onError
-}: ImageUploaderProps) {
+}: ImageUploaderProps, ref: ForwardedRef<ImageUploaderHandle>) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -113,6 +124,12 @@ export function ImageUploader({
     controller.activate();
     return () => controller.dispose();
   }, [controller]);
+
+  useImperativeHandle(ref, () => ({
+    openFilePicker() {
+      inputRef.current?.click();
+    }
+  }), []);
 
   return (
     <section
@@ -179,3 +196,7 @@ export function ImageUploader({
     </section>
   );
 }
+
+export const ImageUploader = forwardRef<ImageUploaderHandle, ImageUploaderProps>(
+  ImageUploaderComponent
+);

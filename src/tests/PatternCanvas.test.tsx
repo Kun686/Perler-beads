@@ -36,6 +36,22 @@ afterEach(() => {
 });
 
 describe("PatternCanvas pointer strokes", () => {
+  test("passes grid color codes without board labels to the canvas renderer", async () => {
+    const nextPattern = pattern();
+    const { canvasNode } = await renderCanvas("paint", vi.fn(), nextPattern);
+
+    expect(renderPatternToCanvas).toHaveBeenLastCalledWith(
+      canvasNode,
+      nextPattern,
+      expect.objectContaining({
+        showGrid: true,
+        showColorCode: true,
+        showBoardLines: true,
+        showBoardLabels: false
+      })
+    );
+  });
+
   test("reports a canvas render failure instead of escaping the React effect", async () => {
     const onRenderError = vi.fn();
     const canvasNode = { getContext: vi.fn() } as unknown as HTMLCanvasElement;

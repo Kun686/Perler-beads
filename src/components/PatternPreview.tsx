@@ -21,6 +21,7 @@ import { ErrorMessage } from "./ErrorMessage";
 type PatternPreviewProps = {
   pattern: BeadPattern | null;
   previewUrl: string | null;
+  fileName: string | null;
   isGenerating: boolean;
   settings: GeneratorSettings;
   activeTool: PatternTool;
@@ -41,6 +42,7 @@ type PatternPreviewProps = {
   ) => void;
   onStrokeEnd: (groupId: number) => void;
   allocateStrokeGroupId: () => number;
+  onSelectImage: () => void;
 };
 
 const tools = [
@@ -99,6 +101,7 @@ export function getNextEnabledTabIndex(
 export function PatternPreview({
   pattern,
   previewUrl,
+  fileName,
   isGenerating,
   settings,
   activeTool,
@@ -114,7 +117,8 @@ export function PatternPreview({
   onReset,
   onCellAction,
   onStrokeEnd,
-  allocateStrokeGroupId
+  allocateStrokeGroupId,
+  onSelectImage
 }: PatternPreviewProps) {
   const [view, setView] = useState<PreviewView>("overview");
   const [zoom, setZoom] = useState(100);
@@ -150,6 +154,8 @@ export function PatternPreview({
       <EmptyState
         title={isGenerating ? "正在生成图纸" : "上传图片开始制作"}
         description={isGenerating ? "正在分析轮廓与主色。" : "图纸会在图片读取后自动生成。"}
+        actionLabel={isGenerating ? undefined : "选择图片"}
+        onAction={isGenerating ? undefined : onSelectImage}
       />
     );
   }
@@ -183,7 +189,10 @@ export function PatternPreview({
           })}
         </div>
         <span className="pattern-meta">
-          {pattern.width} x {pattern.height} · {pattern.palette.length} 色 · {pattern.board.columns} x {pattern.board.rows} 板
+          <span className="pattern-dimensions">
+            {pattern.width} x {pattern.height} · {pattern.palette.length} 色 · {pattern.board.columns} x {pattern.board.rows} 板
+          </span>
+          {fileName ? <span className="pattern-file-name" title={fileName}>{fileName}</span> : null}
         </span>
       </div>
       {activeView !== "source" ? (
@@ -268,7 +277,13 @@ export function PatternPreview({
       </div>
       <div className="canvas-status" aria-live="polite">
         <span>纯色工作面 · 图纸单层网格</span>
-        <span>{isGenerating ? "正在自动更新" : "所有修改已应用"}</span>
+        <span className={canvasError ? "canvas-status-error" : undefined}>
+          {canvasError
+            ? "图纸渲染失败，请根据提示重试"
+            : isGenerating
+              ? "正在自动更新"
+              : "所有修改已应用"}
+        </span>
       </div>
     </div>
   );

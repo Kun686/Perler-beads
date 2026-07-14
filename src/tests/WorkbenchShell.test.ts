@@ -80,7 +80,9 @@ describe("workbench shell layout", () => {
       "preview-panel",
       "stats-panel",
       "tool-panel",
-      "source-preview"
+      "source-preview",
+      "panel-heading-row",
+      "status-pill"
     ]) {
       expect(
         hasCssClassSelector(appCssSource, obsoleteClass),
@@ -93,6 +95,11 @@ describe("workbench shell layout", () => {
         ).toBe(false);
       }
     }
+
+    expect(hasCssClassSelector(appCssSource, "control-heading-row")).toBe(true);
+    expect(
+      Object.values(jsxSources).some((source) => hasJsxClassReference(source, "control-heading-row"))
+    ).toBe(true);
   });
 
   test("detects grouped CSS and JSX class references without prefix false positives", () => {
