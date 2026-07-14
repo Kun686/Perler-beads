@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { ShieldCheck } from "lucide-react";
 import { ColorStatsTable } from "../components/ColorStatsTable";
 import { ErrorMessage } from "../components/ErrorMessage";
 import { ExportPanel } from "../components/ExportPanel";
 import { ImageUploader } from "../components/ImageUploader";
 import { PatternPreview } from "../components/PatternPreview";
 import { SettingsPanel } from "../components/SettingsPanel";
+import { WorkbenchHeader } from "../components/WorkbenchHeader";
 import {
   erasePatternCells,
   floodErasePatternColor,
@@ -305,17 +305,17 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div className="brand-lockup">
-          <h1>拼豆图纸生成器</h1>
-          <p>卡通优先的可制作图纸</p>
-        </div>
-        <span className="privacy-badge"><ShieldCheck size={16} aria-hidden="true" />图片仅本地处理</span>
-      </header>
-
-      <main className="app-layout">
-        <section className="panel settings-panel" aria-labelledby="settings-heading">
-          <h2 id="settings-heading">上传与参数</h2>
+      <WorkbenchHeader
+        fileName={uploadedFile?.name ?? null}
+        pattern={pattern}
+        isGenerating={isGenerating}
+      />
+      <main className="workbench-layout">
+        <aside className="workbench-rail settings-rail" aria-labelledby="settings-heading">
+          <div className="rail-heading">
+            <h2 id="settings-heading">图像与参数</h2>
+            <span>自动生效</span>
+          </div>
           <ImageUploader
             previewUrl={previewUrl}
             uploadedFile={uploadedFile}
@@ -338,17 +338,10 @@ export default function App() {
             mappedBackgroundColor={mappedBackgroundColor}
             onChange={handleSettingsChange}
           />
-        </section>
+        </aside>
 
-        <section className="panel preview-panel" aria-labelledby="preview-heading">
-          <div className="panel-heading-row">
-            <h2 id="preview-heading">图纸预览</h2>
-            {pattern ? (
-              <span className="status-pill">
-                {pattern.width} x {pattern.height} · {pattern.palette.length} 色
-              </span>
-            ) : null}
-          </div>
+        <section className="canvas-workspace" aria-labelledby="preview-heading">
+          <h2 id="preview-heading" className="visually-hidden">图纸工作区</h2>
           <ErrorMessage message={errorMessage} />
           {!settingsValidation.ok ? <ErrorMessage message={settingsValidation.message} /> : null}
           <PatternPreview
@@ -373,8 +366,11 @@ export default function App() {
           />
         </section>
 
-        <section className="panel stats-panel" aria-labelledby="stats-heading">
-          <h2 id="stats-heading">材料统计与导出</h2>
+        <aside className="workbench-rail materials-rail" aria-labelledby="stats-heading">
+          <div className="rail-heading">
+            <h2 id="stats-heading">材料清单</h2>
+            <span>{pattern ? `${pattern.palette.length} 色` : "未生成"}</span>
+          </div>
           <ColorStatsTable
             pattern={pattern}
             availableColors={activePalette.colors}
@@ -384,7 +380,7 @@ export default function App() {
             onReplaceColor={handleReplaceColor}
           />
           <ExportPanel pattern={pattern} settings={settings} />
-        </section>
+        </aside>
       </main>
 
       <footer className="app-footer">图纸与材料清单均在当前浏览器生成。</footer>
