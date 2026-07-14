@@ -149,10 +149,6 @@ input:disabled {
   font-size: 12px;
 }
 
-.preview-panel {
-  padding: 16px;
-}
-
 .panel-heading-row,
 .control-heading-row {
   display: flex;
@@ -1162,6 +1158,14 @@ input:disabled {
 }
 
 @media (max-width: 1260px) {
+  .workbench-header {
+    grid-template-columns: 270px minmax(0, 1fr);
+  }
+
+  .workbench-privacy {
+    display: none;
+  }
+
   .workbench-layout {
     grid-template-columns: 270px minmax(0, 1fr);
     overflow: visible;
@@ -1173,6 +1177,8 @@ input:disabled {
     height: auto;
     max-height: none;
     overflow: visible;
+    border-left: 0;
+    border-top: 1px solid #d8e0e2;
   }
 
   .color-list {
@@ -1183,10 +1189,11 @@ input:disabled {
 @media (max-width: 800px) {
   .app-shell {
     width: min(calc(100% - 16px), 720px);
+    margin-top: 8px;
   }
 
   .workbench-header {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 1fr auto;
   }
 
   .workbench-brand {
@@ -1194,12 +1201,11 @@ input:disabled {
   }
 
   .workbench-file {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    padding: 6px 16px 10px;
+    display: none;
   }
 
   .workbench-privacy {
+    display: inline-flex;
     border-left: 0;
     font-size: 0;
   }
@@ -1211,6 +1217,7 @@ input:disabled {
 
   .workbench-layout {
     grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
   }
 
   .workbench-rail {
@@ -1220,14 +1227,23 @@ input:disabled {
     overflow: visible;
   }
 
+  .settings-rail,
+  .canvas-workspace,
+  .materials-rail {
+    grid-column: 1;
+  }
+
+  .settings-rail {
+    grid-row: 1;
+    border-right: 0;
+  }
+
   .canvas-workspace {
-    height: auto;
-    min-height: 0;
     grid-row: 2;
+    min-height: 620px;
   }
 
   .materials-rail {
-    grid-column: auto;
     grid-row: 3;
   }
 
@@ -1242,6 +1258,7 @@ input:disabled {
 }
 
 @media (max-width: 560px) {
+  .app-shell { width: calc(100% - 16px); }
   .canvas-workspace { padding: 12px; }
   .upload-box,
   .settings-stack,
@@ -1265,7 +1282,12 @@ input:disabled {
     grid-template-rows: auto auto minmax(360px, 1fr) 32px;
   }
 
-  .preview-topline,
+  .preview-topline {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 0;
+  }
+
   .preview-tools {
     align-items: stretch;
     flex-direction: column;
@@ -1279,6 +1301,10 @@ input:disabled {
   .tabs button {
     min-height: 44px;
     padding-inline: 5px;
+  }
+
+  .pattern-meta {
+    padding: 7px 12px;
   }
 
   .zoom-control {
@@ -1312,9 +1338,13 @@ input:disabled {
     max-height: 44px;
   }
 
+  .canvas-stage,
+  .empty-state {
+    min-height: 360px;
+  }
+
   .empty-state {
     height: 360px;
-    min-height: 360px;
   }
 
   .canvas-scroll {

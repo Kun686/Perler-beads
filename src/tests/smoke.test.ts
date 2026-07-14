@@ -104,13 +104,13 @@ describe("project setup", () => {
     expect(appCssSource).toContain(".canvas-scroll");
     const canvasScrollRule = getCssRule(appCssSource, ".canvas-scroll");
     const patternCanvasRule = getCssRule(appCssSource, ".pattern-canvas");
-    const previewPanelRule = getCssRule(appCssSource, ".preview-panel");
+    const canvasWorkspaceRule = getCssRule(appCssSource, ".canvas-workspace");
 
     expect(canvasScrollRule).not.toContain("align-items: center");
     expect(canvasScrollRule).not.toContain("justify-content: center");
     expect(patternCanvasRule).toContain("margin: auto");
-    expect(previewPanelRule).not.toMatch(/\bheight\s*:/);
-    expect(previewPanelRule).not.toContain("overflow: hidden");
+    expect(canvasWorkspaceRule).not.toMatch(/\bheight\s*:/);
+    expect(canvasWorkspaceRule).not.toContain("overflow: hidden");
   });
 });
 

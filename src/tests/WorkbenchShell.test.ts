@@ -36,8 +36,49 @@ describe("workbench shell layout", () => {
     expect(getCssRule(mobile, ".workbench-rail")).toContain("max-height: none");
     expect(getCssRule(mobile, ".workbench-rail")).toContain("overflow: visible");
     expect(getCssRule(mobile, ".canvas-workspace")).toContain("grid-row: 2");
-    expect(getCssRule(mobile, ".materials-rail")).toContain("grid-column: auto");
-    expect(getCssRule(mobile, ".materials-rail")).toContain("grid-row: 3");
+    expect(getCssRules(mobile, ".materials-rail")).toContain("grid-column: 1");
+    expect(getCssRules(mobile, ".materials-rail")).toContain("grid-row: 3");
+  });
+
+  test("implements the final responsive transitions without obsolete selectors", () => {
+    const tablet = getMediaRule(appCssSource, "max-width: 1260px");
+    const mobile = getMediaRule(appCssSource, "max-width: 800px");
+    const compact = getMediaRule(appCssSource, "max-width: 560px");
+
+    expect(getCssRule(tablet, ".workbench-header")).toContain(
+      "grid-template-columns: 270px minmax(0, 1fr)"
+    );
+    expect(getCssRule(tablet, ".workbench-privacy")).toContain("display: none");
+    expect(getCssRule(tablet, ".materials-rail")).toContain("border-left: 0");
+    expect(getCssRule(tablet, ".materials-rail")).toContain(
+      "border-top: 1px solid #d8e0e2"
+    );
+
+    expect(getCssRule(mobile, ".app-shell")).toContain("margin-top: 8px");
+    expect(getCssRule(mobile, ".workbench-file")).toContain("display: none");
+    expect(getCssRule(mobile, ".workbench-privacy")).toContain("display: inline-flex");
+    expect(getCssRules(mobile, ".settings-rail")).toContain("grid-row: 1");
+    expect(getCssRules(mobile, ".settings-rail")).toContain("border-right: 0");
+    expect(getCssRules(mobile, ".canvas-workspace")).toContain("min-height: 620px");
+
+    expect(getCssRule(compact, ".app-shell")).toContain("width: calc(100% - 16px)");
+    expect(getCssRule(compact, ".preview-topline")).toContain("padding: 0");
+    expect(getCssRule(compact, ".pattern-meta")).toContain("padding: 7px 12px");
+    expect(compact).toMatch(
+      /\.canvas-stage,\s*\.empty-state\s*\{[^}]*min-height:\s*360px;/
+    );
+
+    for (const obsoleteSelector of [
+      ".panel",
+      ".app-header",
+      ".brand-lockup",
+      ".preview-panel",
+      ".stats-panel",
+      ".tool-panel",
+      ".source-preview"
+    ]) {
+      expect(appCssSource).not.toContain(`${obsoleteSelector} {`);
+    }
   });
 });
 
@@ -66,4 +107,23 @@ function getCssRule(source: string, selector: string): string {
   const end = source.indexOf("}", start);
   expect(end, `CSS rule ${selector} closing brace`).toBeGreaterThan(start);
   return source.slice(start, end + 1);
+}
+
+function getCssRules(source: string, selector: string): string {
+  const rules: string[] = [];
+  let offset = 0;
+
+  while (offset < source.length) {
+    const start = source.indexOf(`${selector} {`, offset);
+    if (start < 0) {
+      break;
+    }
+    const end = source.indexOf("}", start);
+    expect(end, `CSS rule ${selector} closing brace`).toBeGreaterThan(start);
+    rules.push(source.slice(start, end + 1));
+    offset = end + 1;
+  }
+
+  expect(rules.length, `CSS rules ${selector}`).toBeGreaterThan(0);
+  return rules.join("\n");
 }
