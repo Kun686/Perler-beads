@@ -14,6 +14,14 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 beforeEach(() => suppressRendererDeprecation());
 
 describe("PatternPreview tabs", () => {
+  test("shows stable pattern metadata beside the view tabs", () => {
+    const markup = renderToStaticMarkup(<previewModule.PatternPreview {...props("blob:source")} />);
+
+    expect(markup).toContain('class="pattern-meta"');
+    expect(markup).toContain("1 x 1 · 0 色 · 1 x 1 板");
+    expect(markup).toContain('class="canvas-status"');
+  });
+
   test("shows and clears a recoverable canvas render error", async () => {
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {

@@ -11,6 +11,23 @@ const options: RenderPatternOptions = {
 };
 
 describe("renderPatternToCanvas", () => {
+  test("renders an empty cell as one flat fill instead of a checker pattern", () => {
+    const canvas = fakeCanvas();
+    const next = pattern(1, 1);
+    next.cells = [[{ x: 0, y: 0, colorId: "", code: "", hex: "", isEmpty: true }]];
+
+    renderPatternToCanvas(canvas.element, next, {
+      cellSize: 22,
+      showGrid: false,
+      showColorCode: false,
+      showBoardLines: false,
+      showBoardLabels: false
+    });
+
+    expect(canvas.context.fillRect).toHaveBeenCalledTimes(2);
+    expect(canvas.context.fillStyle).toBe("#f4f6f7");
+  });
+
   test("rejects over-budget direct options before canvas allocation", () => {
     const canvas = fakeCanvas();
 

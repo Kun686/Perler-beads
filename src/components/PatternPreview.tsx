@@ -156,7 +156,7 @@ export function PatternPreview({
 
   return (
     <div className="pattern-preview">
-      <div className="preview-toolbar">
+      <div className="preview-topline">
         <div className="tabs" role="tablist" aria-label="图纸视图">
           {previewTabs.map((tab, index) => {
             const isActive = activeView === tab.view;
@@ -173,9 +173,7 @@ export function PatternPreview({
                 tabIndex={isActive ? 0 : -1}
                 disabled={isDisabled}
                 className={isActive ? "selected" : ""}
-                ref={(element) => {
-                  tabButtons.current[index] = element;
-                }}
+                ref={(element) => { tabButtons.current[index] = element; }}
                 onClick={() => setView(tab.view)}
                 onKeyDown={(event) => handleTabKeyDown(event, index)}
               >
@@ -184,25 +182,12 @@ export function PatternPreview({
             );
           })}
         </div>
-
-        {activeView !== "source" ? (
-          <label className="zoom-control">
-            <span>缩放</span>
-            <input
-              type="range"
-              min="50"
-              max="160"
-              step="10"
-              value={zoom}
-              onChange={(event) => setZoom(Number(event.target.value))}
-            />
-            <output>{zoom}%</output>
-          </label>
-        ) : null}
+        <span className="pattern-meta">
+          {pattern.width} x {pattern.height} · {pattern.palette.length} 色 · {pattern.board.columns} x {pattern.board.rows} 板
+        </span>
       </div>
-
       {activeView !== "source" ? (
-        <div className="tool-panel" aria-label="图纸编辑工具">
+        <div className="preview-tools" aria-label="图纸编辑工具">
           <div className="tool-buttons">
             {tools.map((tool) => {
               const Icon = tool.icon;
@@ -226,21 +211,32 @@ export function PatternPreview({
             <IconButton label="重做" disabled={!canRedo} onClick={onRedo} icon={Redo2} />
             <IconButton label="恢复自动结果" disabled={!canReset} onClick={onReset} icon={RotateCcw} />
           </div>
-
-          <div className="active-brush">
-            <span
-              className="color-swatch"
-              style={{ backgroundColor: brushColor?.hex ?? "#ffffff" }}
-              aria-hidden="true"
-            />
-            <span>{brushColor?.code ?? "未选颜色"}</span>
-            {visibleColorId ? <span className="filter-note">单色查看</span> : null}
+          <div className="preview-tools-end">
+            <div className="active-brush">
+              <span
+                className="color-swatch"
+                style={{ backgroundColor: brushColor?.hex ?? "#ffffff" }}
+                aria-hidden="true"
+              />
+              <span>{brushColor?.code ?? "未选颜色"}</span>
+              {visibleColorId ? <span className="filter-note">单色查看</span> : null}
+            </div>
+            <label className="zoom-control">
+              <span>缩放</span>
+              <input
+                type="range"
+                min="50"
+                max="160"
+                step="10"
+                value={zoom}
+                onChange={(event) => setZoom(Number(event.target.value))}
+              />
+              <output>{zoom}%</output>
+            </label>
           </div>
         </div>
       ) : null}
-
       {activeView !== "source" ? <ErrorMessage message={canvasError} /> : null}
-
       <div
         className={`canvas-stage ${activeView === "source" ? "source-stage" : ""}`}
         id={previewPanelId}
@@ -267,6 +263,10 @@ export function PatternPreview({
           </div>
         )}
         {isGenerating ? <div className="canvas-processing">正在更新...</div> : null}
+      </div>
+      <div className="canvas-status" aria-live="polite">
+        <span>纯色工作面 · 图纸单层网格</span>
+        <span>{isGenerating ? "正在自动更新" : "所有修改已应用"}</span>
       </div>
     </div>
   );

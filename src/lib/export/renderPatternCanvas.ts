@@ -336,18 +336,8 @@ function drawEmptyCell(
   y: number,
   cellSize: number
 ): void {
-  const left = x * cellSize;
-  const top = y * cellSize;
-  context.fillStyle = "#ffffff";
-  context.fillRect(left, top, cellSize, cellSize);
-
-  if (cellSize < 6) {
-    return;
-  }
-
-  context.fillStyle = "#edf2f4";
-  context.fillRect(left, top, cellSize / 2, cellSize / 2);
-  context.fillRect(left + cellSize / 2, top + cellSize / 2, cellSize / 2, cellSize / 2);
+  context.fillStyle = "#f4f6f7";
+  context.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
 }
 
 function drawGrid(
