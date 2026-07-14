@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 
 describe("Task 2 mobile interaction targets", () => {
   test("keeps compact rail controls at least 44px tall on mobile", () => {
-    const mobileStyles = appCss.slice(appCss.indexOf("@media (max-width: 560px)"));
+    const mobileStyles = getMediaRule(appCss, "max-width: 560px");
 
     expect(mobileStyles).toMatch(
       /\.source-change-button\s*\{[^}]*min-height:\s*44px;/
@@ -30,7 +30,7 @@ describe("Task 3 preview workspace contracts", () => {
   });
 
   test("keeps preview tabs and tool buttons at least 44px on mobile", () => {
-    const mobileStyles = appCss.slice(appCss.indexOf("@media (max-width: 560px)"));
+    const mobileStyles = getMediaRule(appCss, "max-width: 560px");
 
     expect(mobileStyles).toMatch(/\.tabs button\s*\{[^}]*min-height:\s*44px;/);
     expect(mobileStyles).toMatch(
@@ -62,10 +62,60 @@ describe("Task 4 material and export contracts", () => {
 
 describe("Task 5 compact overflow regression", () => {
   test("allows preview grid and flex children to shrink within the mobile viewport", () => {
-    const mobileStyles = appCss.slice(appCss.indexOf("@media (max-width: 560px)"));
+    const mobileStyles = getMediaRule(appCss, "max-width: 560px");
 
     expect(mobileStyles).toMatch(
       /\.pattern-preview,\s*\.pattern-preview > \*,\s*\.preview-topline > \*,\s*\.preview-tools > \*\s*\{[^}]*min-width:\s*0;/
     );
   });
+
+  test("keeps 801px and 561px preview rows shrinkable before compact mode", () => {
+    const tabletStyles = getMediaRule(appCss, "max-width: 1260px");
+    const singleColumnStyles = getMediaRule(appCss, "max-width: 800px");
+
+    expect(tabletStyles).toMatch(
+      /\.pattern-preview,\s*\.pattern-preview > \*,\s*\.preview-topline > \*,\s*\.preview-tools > \*\s*\{[^}]*min-width:\s*0;/
+    );
+    expect(tabletStyles).toMatch(
+      /\.workbench-layout\s*\{[^}]*grid-template-columns:\s*270px minmax\(0, 1fr\);/
+    );
+    expect(singleColumnStyles).toMatch(
+      /\.workbench-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/
+    );
+  });
 });
+
+describe("CSS media-rule helper", () => {
+  test("stops at the matching media brace", () => {
+    const fixture = [
+      "@media (max-width: 560px) {",
+      "  .inside { min-width: 0; }",
+      "}",
+      ".outside { min-width: 0; }"
+    ].join("\n");
+
+    const compact = getMediaRule(fixture, "max-width: 560px");
+
+    expect(compact).toContain(".inside");
+    expect(compact).not.toContain(".outside");
+  });
+});
+
+function getMediaRule(source: string, condition: string): string {
+  const start = source.indexOf(`@media (${condition}) {`);
+  expect(start, `media query ${condition}`).toBeGreaterThanOrEqual(0);
+
+  let depth = 0;
+  for (let index = start; index < source.length; index += 1) {
+    if (source[index] === "{") {
+      depth += 1;
+    } else if (source[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(start, index + 1);
+      }
+    }
+  }
+
+  throw new Error(`media query ${condition} has no closing brace`);
+}

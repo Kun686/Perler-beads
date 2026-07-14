@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { describe, expect, test } from "vitest";
 
 const nodeFsSpecifier = "node:fs";
@@ -5,6 +6,10 @@ const { readFileSync } = await import(/* @vite-ignore */ nodeFsSpecifier) as {
   readFileSync: (path: URL, encoding: "utf8") => string;
 };
 const appCssSource = readFileSync(new URL("../app/App.css", import.meta.url), "utf8");
+const jsxSources = import.meta.glob(
+  ["../app/**/*.tsx", "../components/**/*.tsx"],
+  { eager: true, import: "default", query: "?raw" }
+) as Record<string, string>;
 
 describe("workbench shell layout", () => {
   test("keeps desktop rails sticky and internally scrollable", () => {
@@ -68,17 +73,37 @@ describe("workbench shell layout", () => {
       /\.canvas-stage,\s*\.empty-state\s*\{[^}]*min-height:\s*360px;/
     );
 
-    for (const obsoleteSelector of [
-      ".panel",
-      ".app-header",
-      ".brand-lockup",
-      ".preview-panel",
-      ".stats-panel",
-      ".tool-panel",
-      ".source-preview"
+    for (const obsoleteClass of [
+      "panel",
+      "app-header",
+      "brand-lockup",
+      "preview-panel",
+      "stats-panel",
+      "tool-panel",
+      "source-preview"
     ]) {
-      expect(appCssSource).not.toContain(`${obsoleteSelector} {`);
+      expect(
+        hasCssClassSelector(appCssSource, obsoleteClass),
+        `CSS class .${obsoleteClass}`
+      ).toBe(false);
+      for (const [path, source] of Object.entries(jsxSources)) {
+        expect(
+          hasJsxClassReference(source, obsoleteClass),
+          `JSX class ${obsoleteClass} in ${path}`
+        ).toBe(false);
+      }
     }
+  });
+
+  test("detects grouped CSS and JSX class references without prefix false positives", () => {
+    expect(hasCssClassSelector(".preview-panel, .safe { display: block; }", "preview-panel"))
+      .toBe(true);
+    expect(hasCssClassSelector(".preview-panel-shell { display: block; }", "preview-panel"))
+      .toBe(false);
+    expect(hasJsxClassReference('<div className="safe preview-panel" />', "preview-panel"))
+      .toBe(true);
+    expect(hasJsxClassReference('<div className="preview-panel-shell" />', "preview-panel"))
+      .toBe(false);
   });
 });
 
@@ -126,4 +151,51 @@ function getCssRules(source: string, selector: string): string {
 
   expect(rules.length, `CSS rules ${selector}`).toBeGreaterThan(0);
   return rules.join("\n");
+}
+
+function hasCssClassSelector(source: string, className: string): boolean {
+  const classPattern = new RegExp(
+    `(^|[^A-Za-z0-9_-])\\.${escapeRegExp(className)}(?![A-Za-z0-9_-])`
+  );
+  let segmentStart = 0;
+
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === "}") {
+      segmentStart = index + 1;
+      continue;
+    }
+    if (source[index] !== "{") {
+      continue;
+    }
+
+    const selectorText = source.slice(segmentStart, index).trim();
+    segmentStart = index + 1;
+    if (!selectorText.startsWith("@") && classPattern.test(selectorText)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function hasJsxClassReference(source: string, className: string): boolean {
+  const classPattern = new RegExp(
+    `(^|[^A-Za-z0-9_-])${escapeRegExp(className)}(?![A-Za-z0-9_-])`
+  );
+  const patterns = [
+    /className\s*=\s*"([^"]*)"/g,
+    /className\s*=\s*'([^']*)'/g,
+    /className\s*=\s*\{\s*`([\s\S]*?)`\s*\}/g,
+    /className\s*=\s*\{([^{}]*)\}/g
+  ];
+
+  return patterns.some((pattern) =>
+    Array.from(source.matchAll(pattern), (match) => match[1]).some((value) =>
+      classPattern.test(value)
+    )
+  );
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

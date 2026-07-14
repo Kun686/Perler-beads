@@ -104,13 +104,28 @@ describe("project setup", () => {
     expect(appCssSource).toContain(".canvas-scroll");
     const canvasScrollRule = getCssRule(appCssSource, ".canvas-scroll");
     const patternCanvasRule = getCssRule(appCssSource, ".pattern-canvas");
-    const canvasWorkspaceRule = getCssRule(appCssSource, ".canvas-workspace");
+    const canvasWorkspaceRules = getCssRules(appCssSource, ".canvas-workspace").join("\n");
 
     expect(canvasScrollRule).not.toContain("align-items: center");
     expect(canvasScrollRule).not.toContain("justify-content: center");
     expect(patternCanvasRule).toContain("margin: auto");
-    expect(canvasWorkspaceRule).not.toMatch(/\bheight\s*:/);
-    expect(canvasWorkspaceRule).not.toContain("overflow: hidden");
+    expect(canvasWorkspaceRules).not.toMatch(/(?:\{|;)\s*height\s*:/);
+    expect(canvasWorkspaceRules).not.toMatch(/overflow\s*:\s*hidden/);
+  });
+
+  test("collects repeated and grouped selector rules across media blocks", () => {
+    const fixture = [
+      ".canvas-workspace { min-width: 0; }",
+      "@media (max-width: 800px) {",
+      "  .other,",
+      "  .canvas-workspace { height: 100vh; }",
+      "}"
+    ].join("\n");
+
+    const rules = getCssRules(fixture, ".canvas-workspace");
+
+    expect(rules).toHaveLength(2);
+    expect(rules.join("\n")).toContain("height: 100vh");
   });
 });
 
@@ -131,9 +146,54 @@ function countOccurrences(source: string, marker: string): number {
 }
 
 function getCssRule(source: string, selector: string): string {
-  const start = source.indexOf(`${selector} {`);
-  expect(start, `CSS rule ${selector}`).toBeGreaterThanOrEqual(0);
-  const end = source.indexOf("}", start);
-  expect(end, `CSS rule ${selector} closing brace`).toBeGreaterThan(start);
-  return source.slice(start, end + 1);
+  return getCssRules(source, selector)[0];
+}
+
+function getCssRules(source: string, selector: string): string[] {
+  const rules: string[] = [];
+  let segmentStart = 0;
+
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === "}") {
+      segmentStart = index + 1;
+      continue;
+    }
+
+    if (source[index] !== "{") {
+      continue;
+    }
+
+    const selectorText = source.slice(segmentStart, index).trim();
+    segmentStart = index + 1;
+    if (selectorText.startsWith("@")) {
+      continue;
+    }
+
+    const selectors = selectorText.split(",").map((candidate) => candidate.trim());
+    if (!selectors.includes(selector)) {
+      continue;
+    }
+
+    const end = findMatchingBrace(source, index);
+    rules.push(`${selectorText} {${source.slice(index + 1, end)}}`);
+  }
+
+  expect(rules.length, `CSS rules ${selector}`).toBeGreaterThan(0);
+  return rules;
+}
+
+function findMatchingBrace(source: string, openingBrace: number): number {
+  let depth = 0;
+  for (let index = openingBrace; index < source.length; index += 1) {
+    if (source[index] === "{") {
+      depth += 1;
+    } else if (source[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+
+  throw new Error(`CSS rule at ${openingBrace} has no closing brace`);
 }

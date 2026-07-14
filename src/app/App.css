@@ -1171,6 +1171,13 @@ input:disabled {
     overflow: visible;
   }
 
+  .pattern-preview,
+  .pattern-preview > *,
+  .preview-topline > *,
+  .preview-tools > * {
+    min-width: 0;
+  }
+
   .materials-rail {
     position: static;
     grid-column: 1 / -1;
