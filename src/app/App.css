@@ -1166,6 +1166,14 @@ input:disabled {
     min-height: 44px;
   }
 
+  .primary-button {
+    min-height: 44px;
+  }
+
+  .choice-grid button {
+    min-height: 44px;
+  }
+
   .preview-toolbar,
   .tool-panel {
     align-items: stretch;
