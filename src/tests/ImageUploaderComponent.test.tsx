@@ -50,6 +50,21 @@ describe("ImageUploader React lifecycle", () => {
       .toContain("重新选择图片");
   });
 
+  test("disables replacement and reports loading while the new image is pending", async () => {
+    const pending = deferred<LoadedImage>();
+    uploaderMocks.loadImageFromFile.mockReturnValue(pending.promise);
+    await mountExistingUploader();
+
+    await chooseFile(imageFile("replacement.png"));
+
+    const changeButton = renderer?.root.findByProps({ className: "source-change-button" });
+    expect(changeButton?.props.disabled).toBe(true);
+    expect(changeButton?.children.join("")).toContain("读取中...");
+
+    pending.resolve(loaded("blob:replacement"));
+    await act(async () => pending.promise);
+  });
+
   test("accepts current work after StrictMode cleanup and effect replay", async () => {
     const pending = deferred<LoadedImage>();
     const onLoaded = vi.fn();
@@ -94,6 +109,19 @@ async function mountUploader(onLoaded: ReturnType<typeof vi.fn>, onError: Return
           onError={onError}
         />
       </StrictMode>
+    );
+  });
+}
+
+async function mountExistingUploader(): Promise<void> {
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <ImageUploader
+        previewUrl="blob:preview"
+        uploadedFile={imageFile("kitty.png")}
+        onLoaded={vi.fn()}
+        onError={vi.fn()}
+      />
     );
   });
 }

@@ -1162,6 +1162,10 @@ input:disabled {
   .stats-stack,
   .export-actions { margin-inline: 12px; }
 
+  .source-change-button {
+    min-height: 44px;
+  }
+
   .preview-toolbar,
   .tool-panel {
     align-items: stretch;
