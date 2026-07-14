@@ -1028,12 +1028,12 @@ input:disabled {
 }
 
 .color-list-item.selected-color-row {
-  box-shadow: inset 3px 0 #df5b35;
+  box-shadow: inset 3px 0 #0E7C76;
   background: #fff8f4;
 }
 
 .color-list-item.brush-color-row .color-identity strong {
-  color: #0f6d71;
+  color: #0E7C76;
 }
 
 .color-list-row {
@@ -1110,8 +1110,16 @@ input:disabled {
 .export-primary { border-color: #ef5a3b; background: #ef5a3b; color: #fff; }
 .export-secondary { border-color: #cad5d8; background: #fff; color: #40515a; }
 
-.export-actions button:hover:not(:disabled) {
-  background: #17232d;
+.export-actions button.export-primary:hover:not(:disabled) {
+  border-color: #d94b30;
+  background: #d94b30;
+  color: #fff;
+}
+
+.export-actions button.export-secondary:hover:not(:disabled) {
+  border-color: #b8c6ca;
+  background: #f4f7f8;
+  color: #40515a;
 }
 
 .canvas-status {

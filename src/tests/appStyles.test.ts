@@ -38,3 +38,24 @@ describe("Task 3 preview workspace contracts", () => {
     );
   });
 });
+
+describe("Task 4 material and export contracts", () => {
+  test("keeps export hover hierarchy explicit instead of applying generic charcoal", () => {
+    expect(appCss).not.toMatch(/\.export-actions button:hover:not\(:disabled\)\s*\{/);
+    expect(appCss).toMatch(
+      /\.export-actions button\.export-primary:hover:not\(:disabled\)\s*\{[^}]*background:\s*#d94b30;[^}]*color:\s*#fff;/
+    );
+    expect(appCss).toMatch(
+      /\.export-actions button\.export-secondary:hover:not\(:disabled\)\s*\{[^}]*background:\s*#f4f7f8;[^}]*color:\s*#40515a;/
+    );
+  });
+
+  test("uses the binding selection accent for selected and brush states", () => {
+    expect(appCss).toMatch(
+      /\.color-list-item\.selected-color-row\s*\{[^}]*box-shadow:\s*inset 3px 0 #0E7C76;/
+    );
+    expect(appCss).toMatch(
+      /\.color-list-item\.brush-color-row \.color-identity strong\s*\{[^}]*color:\s*#0E7C76;/
+    );
+  });
+});
