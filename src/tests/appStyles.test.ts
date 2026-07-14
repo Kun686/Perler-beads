@@ -59,3 +59,13 @@ describe("Task 4 material and export contracts", () => {
     );
   });
 });
+
+describe("Task 5 compact overflow regression", () => {
+  test("allows preview grid and flex children to shrink within the mobile viewport", () => {
+    const mobileStyles = appCss.slice(appCss.indexOf("@media (max-width: 560px)"));
+
+    expect(mobileStyles).toMatch(
+      /\.pattern-preview,\s*\.pattern-preview > \*,\s*\.preview-topline > \*,\s*\.preview-tools > \*\s*\{[^}]*min-width:\s*0;/
+    );
+  });
+});

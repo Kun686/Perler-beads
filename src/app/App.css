@@ -1282,6 +1282,13 @@ input:disabled {
     grid-template-rows: auto auto minmax(360px, 1fr) 32px;
   }
 
+  .pattern-preview,
+  .pattern-preview > *,
+  .preview-topline > *,
+  .preview-tools > * {
+    min-width: 0;
+  }
+
   .preview-topline {
     align-items: stretch;
     flex-direction: column;
